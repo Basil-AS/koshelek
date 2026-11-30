@@ -1,142 +1,108 @@
-# Koshelek: architecture and UX proposal
+# Koshelek: интеграционная архитектура и UX
 
-**Status: review draft — not approved for implementation.** This proposal follows the current repo requirements and the static APK/analogue research. It assumes option 2: local-first wallet with isolated integrations only where the issuer exposes an authorized, supportable interface. No app implementation is included.
+**Статус:** направление local-first и integration-first одобрено пользователем. Этот вариант архитектуры, визуальные концепции и план реализации подготовлены для совместного финального review. Код приложения не создавался. Реализация начнётся только после отдельного согласования полного пакета.
 
-## Decision summary
+## Цель и продуктовая граница
 
-Build one native Android app with a reliable offline card wallet as its complete baseline. Keep card data, retailer accounts, code snapshots, and checkout actions as distinct domain concepts. Add retailer integrations through a narrow capability contract, one at a time, only after an official API/SDK or explicit permission is established. Unsupported merchants remain useful as manually added cards and can link to their official app.
+Koshelek — Android-кошелёк программ лояльности, работающий без собственного backend. Основная ценность полноценного релиза — прямые разрешённые интеграции с магазинами: вход пользователя внутри Koshelek, сохранение и восстановление сессии, обновление токенов, получение карт, актуальных кодов, балансов и других разрешённых данных, а также поддерживаемое сканирование QR кассы. Ручная карта и ссылка на официальное приложение — резерв для магазинов без подключённого адаптера.
 
-Do not implement private endpoints discovered in APKs as an integration strategy. Client call paths prove what a particular app version attempts; they do not prove an external contract, permission, or cashier acceptance. Static research found several dynamic code paths, but only the VkusVill APK gave a distinct call path resembling scanning a cashier QR (`qr/getQRMobile/`, response model `CashBox`). Even that does not establish a public contract or full transaction semantics. See [static verification](../../../research/verification-2026-12-01.md).
+Не ограничивать исследование публичными API/SDK: изучать технически доступные пути, партнерские каналы и условия владельца программы. Публичная документация — одно из доказательств, не единственная допустимая форма описания. При этом факт вызова из APK не является разрешением и не доказывает текущий серверный контракт. Для каждого внешнего клиента до реализации нужны подтверждение права доступа и поддерживаемая multi-user авторизация. Не обходить device binding, подписи, anti-abuse, согласие, проверки целостности и кассовые подтверждения.
 
-## Product boundary
+Первый внутренний технический этап может дать качественный офлайн-кошелёк. После подключения одного разрешённого multi-user адаптера возможна интеграционная альфа. Полноценный релиз должен покрыть утверждённое количество магазинов и ключевых операций; одного адаптера само по себе недостаточно, чтобы считать цель замены официальных приложений достигнутой. Минимальный порог покрытия остаётся предметом этого review и должен быть зафиксирован до публичного релиза. Динамические/непроверенные действия не маскируются заглушками.
 
-### First usable release
+## Доказательная база и очередность
 
-- Add any store card by camera scan or manual entry.
-- Preserve the exact barcode payload and selected symbology; card number and display code may differ.
-- Search, favorite, archive, edit, and display a card quickly at checkout.
-- Work offline for all manually stored static cards.
-- Offer encrypted export/import with atomic restore; never export retailer sessions by default.
-- Make dynamic-code and cashier-scan capabilities visible only when an authorized adapter provides them.
+Все 13 приложений (36 исходных APK-файлов, включая split APK) проанализированы в границах, записанных в [сверке](../../../research/verification-2026-12-01.md); оценки внешних партнёрских путей и готовности приведены в [матрице интеграций](../../../research/integration-opportunities.md). Статический call path не подтверждает серверный ответ, срок кода, кассовое принятие, multi-user доступ или разрешение внешнему клиенту. В частности, только у исследованной версии ВкусВилл найден ясный входящий cashier-QR call path (`qr/getQRMobile/`); это не утверждение о других версиях и не готовый API-контракт.
 
-### Explicitly outside the baseline
+Предварительный discovery порядок: (1) один общий пакет запросов владельцам программ/поставщикам и переговоры о собственном доступе, (2) Lenta + Ulybka + Magnit как ранняя группа с официальными Wallet/CardsMobile прецедентами, (3) отдельный VkusVill OAuth/reverse-scan spike, (4) WinLab/Auchan vendor routes, (5) две отдельные X5 capability проверки для Pyaterochka/Perekrestok, далее Bristol, Magnolia, SPAR, Dixy, KB. Это порядок получения доказательств, не обещание очередности выкладки. Для каждого кандидата пересчитать приоритет по письменно подтверждённому multi-user допуску, contract/onboarding срокам, scopes, sandbox/кассовой среде, стабильности token lifecycle и поддерживаемому пользовательскому охвату.
 
-- No account or service operated by Koshelek, cloud sync, ads, analytics, payment processing, or bonus redemption.
-- No generic “login to every store” feature and no plugin downloaded at runtime.
-- No attempt to recreate proprietary signatures, TOTP secrets, device identity, anti-abuse flows, purchase confirmation, or cashier responses.
-- No promise that a cached dynamic code is accepted offline. Show its source and validity state; suppress it when known expired or explicitly offline-ineligible.
-
-## Architecture
+## Архитектурное решение
 
 ```text
 Compose UI
-  ├─ Wallet / Add / Card detail / Checkout scan / Settings
   └─ ViewModels → use cases → domain contracts
-                         ├─ CardRepository → Room (local wallet)
-                         ├─ CodeSnapshotRepository → encrypted local values + validity metadata
-                         ├─ SessionRepository → Keystore-wrapped secrets, per issuer
-                         └─ IssuerAdapterRegistry → explicitly registered adapters
-                                  ├─ documented API/official SDK adapters only
-                                  └─ unavailable capability → open official issuer app
+       ├─ CardRepository → Room (локальная карточная модель)
+       ├─ AccountRepository / SessionVault → зашифрованные per-issuer/per-account credentials
+       ├─ SnapshotRepository → коды/балансы/предложения с происхождением, временем и expiry
+       ├─ IssuerAdapterRegistry → только реально встроенные и разрешённые адаптеры
+       └─ BackupService → пользовательский AEAD архив; не системный backup
 
-CameraX → barcode decoder → Add-card scan OR separate cashier-QR intake flow
-ZXing encoder → render stored static payload as the selected symbology
+CameraX → offline decoder → add-card scan OR cashier-QR intake
+Issuer adapter → direct HTTPS to approved issuer/provider; no Koshelek backend
+ZXing Java core → barcode rendering from exact stored payload
 ```
 
-Use a single Android application module initially, with clear package boundaries (`wallet`, `scanner`, `codes`, `issuer`, `backup`, `security`). This keeps the build and release surface small. Extract a module only when a second independent implementation or build boundary justifies it.
+Начать с одного Android app module с чёткими пакетами `wallet`, `scanner`, `issuer`, `sessions`, `snapshot`, `security`, `backup`. Отдельные Gradle modules оправданы только при появлении реальной границы сборки/ответственности. UI не получает произвольных URL или HTTP API. Реестр возможностей статичен в приложении: без загрузки исполняемых плагинов.
 
-### Domain model
+### Основные модели
 
-- **LoyaltyCard:** stable local ID, merchant label/brand, exact payload reference, symbology, display name, optional card number, notes, favorite/order/archive state, created/updated timestamps. The payload is opaque; do not normalize away leading zeroes, case, or format-specific data.
-- **RetailerAccount:** issuer identity, signed-in/out/reauth-required state, and secret references. Account identity is not the card number.
-- **CodeSnapshot:** opaque code value, issuer/source, retrieved time, optional server-provided expiry, declared offline eligibility, and state. A refresh cadence is not expiry. A code without verified expiry is “expiry unknown”, not “always valid”.
-- **CheckoutScan:** input QR bytes, scanner time, detected format, and selected issuer context. It is an inbound request, not a payment, loyalty-card display, product lookup, receipt, or order QR. It can be submitted only through a matching authorized adapter and only after a clear user confirmation step.
-- **IssuerCapabilities:** explicit booleans/operations such as `getDynamicCode`, `refreshSession`, `scanCashierCode`, and `openOfficialApp`. Do not infer one capability from another.
+- **LoyaltyCard:** локальный ID, магазин/issuer, точный исходный payload, symbology, display name, маскируемый номер, заметка, избранное/порядок/архив и timestamps. Не терять нули, регистр или служебные символы payload.
+- **RetailerAccount / IssuerSession:** issuer + локальный account ID, состояние, разрешённые scopes/consent, зашифрованные credential references, expiry токена, версия refresh rotation, время последнего успеха и logout/revoke state. Несколько аккаунтов поддерживать только если issuer допускает; аккаунты и сессии строго изолировать.
+- **CodeSnapshot:** непрозрачный код, источник, fetched-at, server expiry (если подтверждён), offline eligibility и freshness state. Интервал опроса не является сроком действия. Без подтверждённого TTL не обещать свежесть.
+- **LoyaltySnapshot:** баланс/бонусы/предложения с серверным временем и сроком актуальности; не смешивать кэш с текущим значением.
+- **CashierQrRequest:** исходные ограниченные bytes, формат, время сканирования, распознанный issuer/action и выбранный account. Это запрос, не карта, товар, оплата, чек или совершённая покупка.
+- **IssuerCapabilities:** отдельные операции: connect/login, refresh, cards, code, balance, offers/history, logout/revoke, cashier QR, offline policy. Не выводить возможность одной операции из другой.
 
-An issuer adapter should expose typed operations and typed errors (network unavailable, sign-in required, issuer unavailable, unsupported QR, expired request, user cancelled). It must not expose arbitrary HTTP calls to UI code. The app registers only adapters shipped in the reviewed build; no remote code execution or arbitrary URL/API configuration.
+Адаптер предоставляет типизированные операции и typed errors: network unavailable, sign-in/consent required, expired/revoked session, rate limit, unsupported input, stale code, issuer error, cancellation. Не выполнять слепой повтор mutation после timeout; безопасный refresh-and-retry максимум один раз только для идемпотентного чтения.
 
-### Data and storage
+## Сессии, токены и перезапуск
 
-- Room/SQLite for structured cards, ordering, merchant metadata, and snapshots. Keep database schema migrations explicit. Avoid storing rendered barcode images; generate them from the exact payload.
-- Encrypt sensitive values at rest with a data key protected by Android Keystore. Keep secrets and sensitive payloads out of logs, crash reports, clipboard, and Android backups. Use Android backup/data-extraction rules to exclude app-private wallet/session data unless the user performs explicit export.
-- Store token/session material separately from ordinary card fields, partitioned by issuer. Delete it on logout/revoke; losing or invalidating one issuer session must not block local cards or other integrations.
-- Export a versioned archive encrypted with authenticated encryption and a password-based KDF. The exact KDF/library and parameters are a pre-release security decision based on an actively supported implementation, Android compatibility, and documented resource limits. Import validates format/size/KDF bounds and decrypts into temporary state, then commits atomically. No passwords, sessions, or device-bound tokens in archive v1.
-- Never log code values, card numbers, tokens, cookies, QR contents, or decrypted archive data.
+- OAuth/OIDC: использовать issuer-approved native flow; Authorization Code + PKCE через системный браузер/custom tab, если поддерживается владельцем. AppAuth брать только когда реальный issuer flow совместим. Client secret в APK запрещён.
+- Не-OAuth: только подтверждённый или явно одобренный поток. Сохранять OTP/consent шаги и не хранить пароль, если доступна refreshable сессия.
+- Данные Room содержат non-secret индекс и ciphertext; AES data key защищён Android Keystore. Для каждого ciphertext использовать AEAD associated data с issuer, account ID, record type и schema version.
+- На старте восстановить состояния сессий; до сетевого действия оценить expiry и обновить только когда нужно. Для пары issuer/account — single-flight/mutex, чтобы параллельные запросы не перезаписывали rotating refresh token. Persist ротацию атомарно до успеха операции.
+- На `invalid_grant`, явный revoke или безвозвратную ошибку перейти в `reauth-required`, не удаляя офлайн-карты. Выйти можно по одному аккаунту; вызвать официальный revoke endpoint, если он предусмотрен.
+- WorkManager подходит для отложенной синхронизации, не точного таймера. Периодическое выполнение имеет системные ограничения и не должно обеспечивать свежий QR. Короткоживущий код обновлять при foreground показе, соблюдая rate limit; точно показывать deadline/unknown.
+- Запросить минимальные scopes. На удаление аккаунта отдельно спросить про локальные карты, если они не являются частью подтверждённого аккаунта.
 
-## Security and privacy controls
+## Хранение, офлайн и резервные копии
 
-- Request camera permission only when scanning; manual entry remains available after denial.
-- Do not request contacts, location, phone state, NFC, or broad media permissions for baseline card storage/scanning.
-- Keep network access in the app only if an enabled, reviewed issuer adapter needs it. Static wallet and scanner remain usable without connectivity or GMS.
-- Use HTTPS for authorized issuer integrations and the issuer's supported login/session mechanism; do not inject certificates, bypass pinning, impersonate clients, or scrape private endpoints.
-- Treat QR input as untrusted. Bound length and parsing work; show recognized issuer/action before submission; reject unsupported schemes and malformed payloads. Do not auto-submit a cashier QR.
-- On leaving the code-display screen, restore brightness/keep-screen-on state. Prevent accidental screenshot/recents exposure only where it does not break normal checkout; do not promise DRM-like protection for a barcode visible to a cashier.
+Room/SQLite хранит карты, account metadata, encrypted tokens/sessions, code/balance/benefit snapshots и schema version. Статические карты и весь их локальный поиск/показ работают offline и без GMS. Динамические снимки доступны offline только при подтверждённой issuer policy и неистёкшем сроке.
 
-## UX proposal
+Шифровать чувствительные payloads, коды, сессии, балансы/персональные offers ключом, обёрнутым Android Keystore. Исключить БД, preferences и секреты из Android Auto Backup/device transfer. Не писать токены, cookies, QR payload, номера и расшифрованные записи в логи, clipboard, notifications или crash traces. Key invalidation требует понятного восстановления через повторную авторизацию/пользовательский архив, без plaintext downgrade.
 
-Navigation: **Cards** and **Settings**; global add action on Cards. Search and favorites live on the card list, not in a separate complicated hierarchy.
+Зашифрованный экспорт/импорт — не блокер интеграционной альфы; после первого end-to-end adapter, до публичного релиза. По умолчанию архив содержит локальные карты, prefs и безопасные snapshots; никакие session tokens не экспортируются. Переносимый refresh token может попасть в отдельный opt-in архив только если issuer это разрешает. Не экспортировать пароль, shared client secret, device-bound key или non-transferable token. Нужны AEAD, парольная KDF, случайные salt/nonce, versioning, bounded input/parameters и атомарный import. Использовать поддерживаемую crypto-библиотеку; формат и параметры выбрать по отдельному security review.
 
-```text
-Cards                         [Search]
-┌────────────────────────────────────┐
-│ ★ Magnit             • Offline card │
-│   **** 4821                         │
-├────────────────────────────────────┤
-│   Any store           Barcode       │
-│   **** 0927                         │
-└────────────────────────────────────┘
-                         [ + Add card ]
-Cards                                      Settings
-```
+## Кассовый QR и быстрое предъявление
 
-```text
-Add a card
-[ Scan a plastic card ]
-[ Enter code manually ]
-────────────────────────
-Connected stores (only supported issuers)
-[Store name]  Sign in / Open official app
-```
+Открыть доступное действие `Сканировать QR кассы` прямо из карточки магазина. Общий сканер доступен только если хотя бы один встроенный адаптер умеет разбирать поддерживаемый вход и маршрутизировать его. Сохранить короткую последовательность: камера → распознанные магазин/действие → одно понятное подтверждение → ответ issuer. До подтверждения не отправлять QR в сеть; не повторять mutation автоматически. Если магазин/тип QR не поддержан, сообщить это и предложить официальное приложение, не показывать фиктивный control.
 
-```text
-Magnit · Loyalty card           [⋮]
-                 [large code]
-             **** 4821  [show]
-Static card · saved on this device
-Brightness increased while this screen is open
-```
+Показ кода фиксирует область и размер, не анимирует сам QR/штрихкод; динамическая замена производится в неизменной рамке. Свежесть отображается текстом/значком, не только цветом. При уходе со страницы восстанавливать brightness/keep-screen-on state. Не обещать offline acceptance без подтверждённого правила.
 
-Dynamic cards add an explicit freshness panel above the code: `Updated 14:32 · valid until 14:34`, `Offline · cached code is issuer-approved for offline use`, or `Code unavailable offline · open issuer app`. An expired code is hidden and offers `Refresh` / `Open issuer app`. Unknown expiry alone is not proof of offline eligibility. Never leave a stale QR visually indistinguishable from a usable current code.
+## UX и визуальное направление
 
-Reverse scan starts from a separate **Scan cashier QR** action, ideally available from a supported issuer card or Add/Actions menu. Show a short explanation, camera preview, recognized store/action, and a confirmation sheet before any adapter request. A successful response must identify what the issuer says happened; do not imply purchase completion from merely scanning or sending a QR. If no adapter is authorized, explain the limitation and offer opening the official app; do not silently treat the QR as a product barcode.
+UX flow пока не утверждён. Навигационная схема: список карт и подключённых аккаунтов; быстрое добавление (ручной ввод/камера/реально доступные магазины); карточка магазина с крупным кодом, балансом и возрастом данных; contextual cashier QR, только когда capability встроена; настройки приватности/сессий. Подключённые магазины явно отделяются от вручную сохранённых карт. Экран подключения объясняет права доступа и scopes.
 
-Accessibility: large touch targets, TalkBack labels that identify code type without reading the full secret payload, dynamic text sizing, high contrast, dark/light themes, landscape code mode where the symbology benefits (e.g. PDF417), haptics only as a user setting, and reduced-motion-safe transitions. Do not depend on color alone for freshness/errors.
+Сравнение трёх арт-направлений в [визуальном борде](2026-12-01-koshelek-visual-concepts.html): **Calm Ledger** (кандидат: фарфор/чернила/лесной акцент), **Night Counter** (тёмный вариант), **Retail Atlas** (выразительный каталог, риск лишнего шума). Это для обсуждения, а не утверждённый дизайн. Мягкое выразительное движение допустимо в навигации и добавлении; код у кассы стабилен. Для сканера с кассовым QR: full-screen camera → summary → confirmation.
 
-## Library candidates and selection criteria
+Основа для проверки: стабильные Kotlin/Compose и Material 3 Expressive. По актуальным release notes Compose Material3 1.5.0 отмечен stable; использовать только стабильные компоненты на дату фиксации зависимостей. Смотреть официальный [Compose samples](https://github.com/android/compose-samples) как малые паттерны, а [Now in Android](https://github.com/android/nowinandroid) — как справочник архитектурных приёмов, не копировать целую инфраструктуру. Custom wallet components допустимы на токенах M3; экспериментальный blur не требуется. CameraX для камеры; сравнить офлайн ZXing decoder и bundled ML Kit на целевых устройствах, GMS-обязательный сканер не использовать. ZXing Java core (Apache-2.0) — первичный кандидат рендера; подтвердить читаемость кассой. Room и Keystore. Все зависимости/license/maintenance и Android API floor подтвердить перед lockfile.
 
-- Kotlin, Jetpack Compose and Material 3 for native UI.
-- CameraX for camera lifecycle/preview. Compare ZXing Java decoding with bundled ML Kit on target devices using printed and screen-displayed QR, PDF417, Data Matrix, and common 1D test cards. Prefer the smallest dependable offline option; do not require GMS for scanner availability.
-- ZXing Java core for code rendering initially (Apache-2.0, broad formats); retain an encoder boundary so a format-specific library can replace it if real scanner readability tests fail.
-- Room for local structured storage and migrations.
-- Android Keystore for non-exportable key protection. Use a maintained, audited AEAD library where it reduces cryptographic footguns; do not write an encryption format from primitives by hand. Verify its current Android support before dependency lock.
-- Do not reuse GPL app code as a library without a separate license decision. Compare behavior and import formats, not copy implementation.
+Доступность: touch target минимум 48dp, TalkBack говорит тип кода/свежесть, не payload; dynamic type, контраст, dark/light, reduced motion, landscape для нужных символогий. Цвет бренда магазина использовать как малый акцент, а не подмену собственной идентичности.
 
-## Quality attributes and acceptance gates
+## Границы и безопасность интеграций
 
-- Static-card add, search, edit, and display are fully offline and do not require sign-in or GMS.
-- A scan preserves the decoded value exactly and lets the user correct symbology/value before saving.
-- Dynamic snapshot states distinguish current, stale/unknown, expired, offline-ineligible, refreshing, and error.
-- Inbound cashier QR cannot invoke network or account actions until the user sees the selected issuer/action and confirms; unsupported requests are rejected safely.
-- Sensitive data is excluded from logs and automatic backup; export requires an explicit passphrase and import has no partial-write state.
-- Camera permission is request-on-use; denying it does not block manual entry.
-- Themes, font scaling, TalkBack and landscape code display are reviewed on real Android devices before release.
-- Every issuer capability has evidence of authorized access, documented behavior, test credentials/sandbox where available, and a contract test before it is advertised as supported.
+Koshelek не предоставляет backend, cloud sync, рекламу, обязательный профиль, аналитику, payment processing или собственные аккаунты. Приложение делает прямые HTTPS запросы issuer/provider; не проксирует персональные данные через свой сервер. Без обхода certificate pinning, App Attest/Play Integrity, device binding, подписи, rate limits, CAPTCHA или защитных проверок. Не автоматизировать скрытый WebView login и не собирать чужие session cookies. Разрешённые внешние пути могут быть API/SDK/OAuth или иной путь, который владелец явно одобрил для такого клиента.
 
-## Open decisions for review
+Camera permission запрашивается только для сканирования; отказ не мешает ручному вводу. Не просить лишние phone/contact/location/storage permissions. QR считать враждебным вводом: ограничить размер и сложность парсинга, подтвердить issuer/action, отклонить неизвестные схемы.
 
-1. Approve or change the local-first + authorized-adapter direction.
-2. Confirm first-release scope: manual/scanned static cards and encrypted transfer as baseline; integrations stay hidden until independently approved.
-3. Review the navigation and checkout-scan flows above, especially whether cashier QR scan should be surfaced in the first release as an unavailable-but-explained entry point or added only with its first supported issuer.
-4. Approve the storage/security direction (Room plus Keystore-protected sensitive values; archive KDF implementation selected after a focused compatibility/security review).
+## Качество и критерии релиза
 
-After architecture and UX approval, create the staged implementation plan. Do not start application code until the plan and acceptance criteria are also approved.
+- Основные локальные карты быстры, офлайн, без GMS; скан сохраняет точную строку/символику.
+- Одна end-to-end, multi-user, issuer-authorized integration — порог интеграционной альфы. Для полноценного релиза дополнительно обязателен заранее утверждённый минимальный охват магазинов и capability; одного интеграционного адаптера недостаточно.
+- Все показываемые операции имеют реальный адаптер, наблюдаемый error/recovery state и поддержку backend/issuer permissions.
+- Невозможность сети, истечение/отзыв/consent, повторное открытие после process death, вращение refresh token и изоляция двух аккаунтов проверены.
+- Снимок динамического кода различает current, unknown expiry, expired, offline-ineligible, refreshing, failure; refresh cadence никогда не служит доказательством TTL.
+- Reverse QR подтверждён end-to-end в тестовом/разрешённом окружении и не уходит до явного пользовательского действия.
+- Автоматический Android backup исключён; импорт архива атомарен и устойчив к повреждению/неправильному паролю.
+- TalkBack/font scale/reduced motion/high contrast и кассовая читаемость проверены на реальных устройствах.
+- CI проходит unit, adapter contract, lint/static security checks и Android build; release собирается воспроизводимо, подписывается через CI-managed секреты и доставляется по проектному GitHub Release flow.
+
+## Оставшиеся решения для согласования
+
+1. Выбрать одно визуальное направление или смешанный вариант; утвердить основные экраны: список/поиск, подключение магазина, код/баланс, обратное сканирование.
+2. Утвердить критерии интеграционной альфы и ширину покрытия полноценного релиза: какие магазины, минимальное число issuer и обязательные capability (авторизация, актуальная карта/код, баланс/данные, кассовый QR где доступен). Не считать один адаптер достаточным полным покрытием. Ранняя группа Lenta/Ulybka/Magnit меняется по письменно подтверждённому multi-user доступу, тестовому контуру и сроку договора.
+3. Определить минимальную Android API версию и distribution targets (Google Play/RuStore/F-Droid/прямая установка), так как они влияют на OAuth, биометрию, backup и scanner dependencies.
+4. Уточнить границы визуально доступной функции сканирования кассового QR: только со страницы поддерживаемого магазина плюс общий сканер при наличии router; описанный сценарий требует подтверждения перед отправкой.
+5. Утвердить экспорт после первой интеграции и до публичного релиза; сессии по умолчанию не переносить.
+
+Полный поэтапный план: [implementation plan](../plans/2026-12-01-koshelek-integration-first.md). До review/утверждения архитектуры, визуального направления и плана исходники приложения не создавать.
