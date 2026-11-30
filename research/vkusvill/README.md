@@ -1,0 +1,25 @@
+# ВкусВилл — 26.21.6
+
+30.11.2026; package `ru.vkusvill`, versionCode 2621006; min API 26, target/compile 36. 4 APK; 4 DEX, 62038 уникальных определённых дескрипторов классов, 204043 уникальных пар класс/имя метода (включая ссылки). 13 ARM64 SO. Application `ru.vkusvill.Application`. Kotlin/Java, Compose и View Binding, Retrofit, OkHttp.
+
+## Авторизация
+`ru.vkusvill.core.network.services.AuthApi` (8 обфусцированных методов a–h), `Login2Api`, `ui.screens.login.LoginFragmentV2`, `LoginCodeFragmentV2`, `LoginViewModelV2`, `LoginResponse`, `GetAccessTokenBody`, `GetAccessTokenResponse`. Присутствуют `AuthStorage`, `CardNumberInterceptor`, строки PREF_CARD_NUMBER, PREF_REFRESH_TOKEN, PREF_STORED_REFRESH_TOKEN.
+В classes3.dex `core.network.utils.authentication.Authenticator.a` содержит строку refresh-пути и имени заголовка access token, вызывает методы AuthStorage и создаёт `AuthNoLogoutException`. Это подтверждает ветку refresh и работу с хранилищем авторизации, но не доказывает способ его шифрования, контракт входа или конкретный TTL.
+
+## Касса: сканирование в обратную сторону
+Особенно важное отличие:
+- `ui.screens.camera.CameraViewModel$cashBoxQR$1/$2` и `core.common.models.camera.CashBox`.
+- В classes4.dex `CameraViewModel$cashBoxQR$1.invokeSuspend` действительно создаёт объект CashBox.
+- `core.common.models.qrCashbox.QrProducts`, `ScanYourselfApi`, `ScanYourselfRepository`, `ScanYourselfRepositoryImpl`; строки /scanYourself, my_card/scanYourself.
+Это сильное подтверждение наличия отдельного сценария QR кассы. Однако привязку покупки к аккаунту, наличие/отсутствие других способов предъявления карты, конкретные действия сервера и формат кассового QR нужно проверить отдельно.
+Не путать с `ui.screens.qr.QrViewModel`: его метод o в classes4.dex создаёт coroutine requestProductByBarcode$1/$2/$3, конструктор обращается к QrProductRepository. Это сценарий поиска товара. Отдельно присутствуют HistoryCheckBindFragment/ViewModel и ManualEntryCheckActivity — привязка чека.
+`CardsApi` содержит 18 обфусцированных методов; CardNumberBody — модель номера карты. Номер карты в приложении присутствует, но показ персонального QR не подтверждён.
+
+## Приватность
+47 uses-permission; AD_ID, READ_CONTACTS, NFC, камера, геолокация, AdServices topics/custom audience, уведомления. Классы AppMetrica, Firebase Analytics, AppsFlyer, Sentry, GMS, RuStore.
+
+## Для Koshelek
+Нужна абстракция кассового действия, а не только отображаемого кода. Возможность сканировать QR кассы и выполнить разрешённое действие с аккаунтом должна быть отдельной от товарного сканера и привязки чека. Проверить официальный сценарий на собственной карте, какие подтверждения нужны, поддерживается ли ручной номер, доступно ли стороннее использование. Не имитировать покупку или платёж.
+
+## Границы проверки
+Статический анализ предоставленных APK: бинарный AndroidManifest.xml, ZIP, DEX string/type/class/method tables, выборочные invoke/const-string инструкции, при наличии нативные строки. Полный JADX/IL/Dart-декомпилятор недоступен. Приложение не запускалось, серверы не опрашивались, трафик и реальные кассовые операции не проверены. Названия классов/методов и строк не равнозначны подтверждению серверного контракта или активной функции. SDK в коде не доказывает отправку данных. Отпечатки сертификатов извлечены из v2/v3 signing block; криптографическая проверка подписей APK не выполнялась. Не публикуются секреты, ключи или персональные данные.

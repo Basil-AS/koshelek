@@ -1,0 +1,23 @@
+# Лента — 6.103.0
+
+30.11.2026; package `com.icemobile.lenta.prod`, versionCode 13359; min API 26, target/compile 36. 4 APK; 7 DEX, 98134 уникальных определённых дескрипторов классов, 373100 уникальных пар класс/имя метода (включая ссылки); 13 ARM64 SO. Application `ru.app.LentaApplication`. Kotlin/Java, Compose, признаки KMP (`com.lenta.kmp`), OpenAPI-generated модели, Retrofit/OkHttp, ZXing.
+
+## Авторизация
+`com.lenta.kmp.gateway.v1.AuthApi` содержит callAuthStart, sendAuthCode, verifyAuthCode (default wrappers); v2 AuthApi — sendAuthCode, verifyAuthCode. `com.lenta.platform.auth.AuthApi` предоставляет фабрики EnterPhone, EnterSms, ConfirmPhoneCall, AuthMethodSelection. `AuthRepositoryImpl` и V2 содержат socialAuthStart/socialAuthValidate; `com.gateway.api.v2.api.AuthApi` — deleteUserSession, revokeUserSession. Признаки нескольких вариантов входа и сессий; конкретная активная конфигурация неизвестна.
+
+## Карта №1
+- `org.openapitools.client.apis.BonusCardsApi.getBonusCards`, `com.a65apps.cardnumberone.data.repository.BonusCardsRepositoryImpl.getBonusCards`.
+- `com.gateway.api.v1.BonusCard`: getCardCode, getCardNumber, getCardStatus, getCardType. `BonusCardsResponse`: getCards, getTimeInterval, getBadges, getSubscriptionStatus.
+- `BonusCardsTimeIntervalRepositoryImpl`: bonusCardsExpiredFlow, canFetchBonusCards, getActiveBonusCards, updateBonusCards, updateFromFullscreenSetValue. В classes.dex конструктор создаёт timerFlow и logoutFlow и вызывает AuthStatusDataSource.isAuthorizedFlow.
+- `CachedBonusCardsRepositoryImpl.getUserBonusCards` в classes.dex вызывает PreferencesApi.getUserBonusCards и Gson TypeToken; setUserBonusCards создаёт BonusCards.Card и вызывает PreferencesApi.setUserBonusCards.
+- `BonusCardDatamatrixKt`: BonusCardDatamatrix, CardDatamatrix, DatamatrixBarcode; отдельные legacy barcode и fullscreen barcode экраны; middleware GetBonusCards, CachedBonusCards, BonusCardsExpiredObserve.
+Вывод: есть модели серверных кодов и интервала, кэширование, реакция на expiry/logout и Data Matrix UI наряду с legacy barcode. Не утверждаем, что каждый код обязательно Data Matrix, действителен офлайн или изменяется каждые N секунд. Численный TTL и payload неизвестны. QR для выдачи заказов в orderhistory/orderstatus — отдельный сценарий.
+
+## Приватность
+35 uses-permission; AD_ID, геолокация, камера, RECORD_AUDIO, CALL_PHONE, WRITE_SETTINGS, DETECT_SCREEN_CAPTURE. Классы AppMetrica, Firebase Analytics, Adjust, Mindbox, Sentry, InAppStory, GMS, RuStore.
+
+## Для Koshelek
+Data Matrix следует включить в набор форматов. Разделить номер карты, предъявляемый код, статус, тип и время жизни; учесть обновление при открытии и сброс сессии. Проверить фактический запрос выдачи кода и смысл timeInterval, правила работы кэша, активный формат и официальный путь интеграции.
+
+## Границы проверки
+Статический анализ предоставленных APK: бинарный AndroidManifest.xml, ZIP, DEX string/type/class/method tables, выборочные invoke/const-string инструкции, при наличии нативные строки. Полный JADX/IL/Dart-декомпилятор недоступен. Приложение не запускалось, серверы не опрашивались, трафик и реальные кассовые операции не проверены. Названия классов/методов и строк не равнозначны подтверждению серверного контракта или активной функции. SDK в коде не доказывает отправку данных. Отпечатки сертификатов извлечены из v2/v3 signing block; криптографическая проверка подписей APK не выполнялась. Не публикуются секреты, ключи или персональные данные.
