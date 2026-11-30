@@ -1,0 +1,22 @@
+name: Repository CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check project documentation
+        run: |
+          test -s README.md
+          test -s DESIGN.md
+          test -s ROADMAP.md
+          git diff-tree --check HEAD
