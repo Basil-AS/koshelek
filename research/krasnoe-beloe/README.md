@@ -8,7 +8,7 @@ Package ru.napoleonit.kb; versionCode 183; min API 26, target 36. Один APK, 
 
 ## QR и сканирование
 
-В classes.dex ru.napoleonit.kb.models.entities.net.discounts.QRDiscount содержит методы getDiscountBarcode, getDiscountHash, getExpirationTime, getHashExpire, getQrStartTimeUnix, setQrStartTimeUnix, isQRValidByTime. Это прямое свидетельство модели временной валидности и отдельных полей barcode/hash; тело алгоритма, способ серверной выдачи и назначение hash неизвестны.
+В classes.dex ru.napoleonit.kb.models.entities.net.discounts.QRDiscount содержит методы getDiscountBarcode, getDiscountHash, getExpirationTime, getHashExpire, getQrStartTimeUnix, setQrStartTimeUnix, isQRValidByTime. Это прямое свидетельство модели временной валидности и отдельных полей barcode/hash; целевой IL-анализ выявил связь времени начала и hashExpire; полный алгоритм, способ серверной выдачи и назначение hash не подтверждены.
 QrCodeDataModel: поля checkData, productData, seriesData, shopData, метод getFromJson. Есть ContainerScannerFragment, EnterBarcodeFragment/Presenter, BarcodeScannerFragment/Presenter. В DEX присутствует URL товарного поиска retail-kb.kbapp.ru/api/v1/products/barcode/. Не считать QrCodeDataModel кодом скидочной карты: набор полей указывает на отдельный сценарий чтения внешних данных. assets/qr-code.png может быть иллюстрацией, не персональным QR.
 
 ## Приватность
