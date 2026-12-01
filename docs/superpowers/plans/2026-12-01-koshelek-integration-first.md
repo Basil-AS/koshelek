@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- No app code until the user approves the full light/dark visual mockups; architecture direction and five-store release goal are already approved.
+- Use the full light/dark Calm Ledger mockups as the current design baseline. The user's later autonomous-delivery instruction authorizes implementation without another visual approval gate; review rendered app screens against the mockups and refine as needed.
 - No Koshelek backend, cloud sync, mandatory profile, ads, or analytics.
 - No private endpoint implementation without issuer/provider permission for a multi-user client.
 - No bypass of pinning, device binding, integrity, anti-abuse, signature, consent, or cashier confirmation.
@@ -36,7 +36,7 @@
 
 ## Repository map and proposed boundaries
 
-The repository currently has no Android app source or build configuration. The following structure is created only after approval:
+The repository currently has no Android app source or build configuration. Build the following structure in Phase 1:
 
 ```text
 app/src/main/java/app/koshelek/
@@ -78,7 +78,7 @@ Store authorization discovery is a continuing per-adapter workstream and does no
 - [ ] Continue APK/official-document/vendor research for all 13 retailers; clearly label confirmed, inferred and unanswered findings.
 - [ ] Record access, permission, public-client credentials, scopes, refresh/revoke and test-environment evidence separately per store. Never infer permission from APK calls or a vendor case study.
 - [ ] Do not embed a shared secret or bypass device binding, signatures, integrity, rate limits, CAPTCHA or consent.
-- [ ] Run this discovery in parallel with local app foundation after design approval; block only the adapter whose access path remains unconfirmed.
+- [ ] Run this discovery in parallel with local app foundation; block only the adapter whose access path remains unconfirmed.
 
 ### Phase 1 — foundation and design system (independent of retailer access)
 
@@ -110,7 +110,7 @@ Store authorization discovery is a continuing per-adapter workstream and does no
 - Create: `app/src/test/java/app/koshelek/design/ThemeContractTest.kt`
 
 **Interfaces:**
-- Consumes: user-approved concept board/navigation and Task 2 app target.
+- Consumes: Calm Ledger concept board/navigation and Task 2 app target.
 - Produces: `KoshelekTheme(darkTheme, dynamicColor, content)` and shell routes `Cards`, `AddCard`, `CardDetail(cardId)`, `StoreConnection(issuerId)`, `Settings`.
 
 - [ ] Add theme contract tests for light/dark palettes, semantic freshness roles, and minimum 48dp interactive targets.
@@ -340,4 +340,4 @@ An integration alpha is ready when one authorized multi-user issuer integration 
 
 ## Execution note
 
-After visual approval, begin the local app foundation on a new `feature/*` branch from `develop`; no changes directly to protected branches. Retailer access discovery runs alongside foundation; only a specific adapter depends on its own permission record. Ship first through CI-produced GitHub Releases, then add RuStore as a later channel. Each task is a separate reviewable PR/commit slice, and application tests are run during implementation only after that approval.
+Continue the local app foundation on short-lived `feature/*` branches and deliver through reviewed PRs; no changes directly to protected branches. Retailer access discovery runs alongside foundation; only a specific adapter depends on its own permission record. Ship first through CI-produced GitHub Releases, then add RuStore as a later channel. Each task is a separate reviewable PR/commit slice, and application tests run during implementation. The user has requested autonomous delivery, so do not stop for another approval of the already chosen design direction or ordinary technical decisions.
