@@ -2,17 +2,17 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Deliver an offline-capable native Android loyalty wallet whose integration alpha proves one authorized multi-user retailer integration, then reaches an explicitly approved breadth of stores and capabilities for the full release.
+**Goal:** Deliver an offline-capable native Android loyalty wallet whose alpha proves one authorized multi-user retailer integration and whose first full public release includes at least five fully working retailer integrations.
 
 **Architecture:** Keep local wallet, account/session vault, issuer adapters, data snapshots, scanner, and UI behind typed domain contracts in one Android app module initially. Use direct HTTPS to issuer/provider systems and ship only issuer-authorized, reviewed capabilities. Release through GitHub PR/CI and tagged CI-produced artifacts.
 
-**Tech Stack:** Kotlin, stable Jetpack Compose + Material 3 Expressive, Room, Android Keystore, CameraX, offline barcode decoding (select after device comparison: ZXing or bundled ML Kit), ZXing Java core for code rendering, WorkManager for deferrable sync only. Exact stable versions, Android API floor, crypto archive library, and scanner dependency are selected/locked after the pre-implementation compatibility gate.
+**Tech Stack:** Kotlin 2.4.21, Compose UI 1.13.0 + Material 3 Expressive 1.5.0 (BOM 2026.11.01), Room 2.8.5, Android Keystore, CameraX 1.7.0, Navigation3 1.2.2, WorkManager 2.12.0, ZXing renderer; choose offline decoder by device comparison. Android minSdk 29, compileSdk/targetSdk 36. AGP 9.5.0, Gradle 9.6.0, JDK 17. Revalidate stable versions when the app build is created.
 
 **Spec:** `docs/superpowers/specs/2026-12-01-koshelek-architecture-proposal.md`; capability evidence: `research/integration-opportunities.md` and `research/verification-2026-12-01.md`.
 
 ## Global Constraints
 
-- No app code before user approval of architecture, visuals, and this plan.
+- No app code until the user approves the full light/dark visual mockups; architecture direction and five-store release goal are already approved.
 - No Koshelek backend, cloud sync, mandatory profile, ads, or analytics.
 - No private endpoint implementation without issuer/provider permission for a multi-user client.
 - No bypass of pinning, device binding, integrity, anti-abuse, signature, consent, or cashier confirmation.
@@ -61,9 +61,11 @@ Database migrations live alongside Room schema exports in `app/schemas/`. All st
 
 ## Phases and tasks
 
-### Phase 0 — access and product gate (no app source)
+### Phase 0 — parallel preparation before implementation
 
-#### Task 1: Secure an authorized first integration path
+Store authorization discovery is a continuing per-adapter workstream and does not block the offline app foundation. No partner message may be sent without explicit authorization. A particular adapter cannot be implemented without its own confirmed permission, client model, scopes and test path.
+
+#### Task 1: Continue evidence-based retailer access discovery
 
 **Files:**
 - Modify: `research/integration-opportunities.md`
@@ -71,14 +73,14 @@ Database migrations live alongside Room schema exports in `app/schemas/`. All st
 
 **Interfaces:**
 - Consumes: current 13-retailer matrix and chosen visual/release acceptance decisions.
-- Produces: a dated permission record in `research/integration-opportunities.md` naming the issuer/provider contact role, permission source/date, supported multi-user sign-in, scopes/operations, token rotation/revocation rules, storage/export limits, test identities/sandbox or bounded test protocol, and cashier QR semantics/limitations.
+- Produces: a dated per-store evidence record in `research/integration-opportunities.md` separating technical feasibility, interface/onboarding, Koshelek permission, and public open-source credential/distribution fit; includes supported multi-user sign-in, scopes, token lifecycle, storage/export limits, test path and cashier QR semantics.
 
-- [ ] User/team obtains written onboarding answers. Do not send partner requests without explicit authorization.
-- [ ] Record the source, contact party/role, response date, confirmed permission/scopes, storage limits and unresolved questions directly in the matrix; distinguish unanswered from rejected access. If no path is confirmed, do not build a placeholder adapter; continue independent offline design tasks only and bring a concrete alternative to user review.
-- [ ] Review security risks: no shared secret in APK; OAuth native client uses PKCE if supported; credential provisioning and account limits are documented.
-- [ ] Approve the exact first adapter and release capability list before implementation branch work.
+- [ ] Continue APK/official-document/vendor research for all 13 retailers; clearly label confirmed, inferred and unanswered findings.
+- [ ] Record access, permission, public-client credentials, scopes, refresh/revoke and test-environment evidence separately per store. Never infer permission from APK calls or a vendor case study.
+- [ ] Do not embed a shared secret or bypass device binding, signatures, integrity, rate limits, CAPTCHA or consent.
+- [ ] Run this discovery in parallel with local app foundation after design approval; block only the adapter whose access path remains unconfirmed.
 
-### Phase 1 — foundation and design system
+### Phase 1 — foundation and design system (independent of retailer access)
 
 #### Task 2: Establish Android build and CI baseline
 
@@ -88,13 +90,13 @@ Database migrations live alongside Room schema exports in `app/schemas/`. All st
 - Create: `.github/workflows/android-ci.yml`
 
 **Interfaces:**
-- Consumes: approved Android minimum API, distribution targets, stable dependency versions, and repository signing policy.
+- Consumes: `minSdk 29`, `compileSdk/targetSdk 36`, GitHub Releases first/RuStore later, stable dependency pins, and repository signing policy.
 - Produces: reproducible debug build and CI jobs `:app:assembleDebug`, `:app:lintDebug`, `:app:testDebugUnitTest`.
 
 - [ ] Add Gradle wrapper with pinned Gradle/JDK/AGP versions selected for the stable Compose release.
 - [ ] Add minimal single-module Compose app and explicit INTERNET/camera permissions; camera remains runtime request-on-use.
-- [ ] CI runs build, lint, unit tests on PRs and reports check status; avoid unrelated deployment infrastructure.
-- [ ] Verify `./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest` exits 0 on clean checkout.
+- [ ] PR CI runs reproducible debug build, lint, unit tests, dependency/license checks and secret scanning. After the test app exists, add AOSP/no-GMS emulator checks at API 29 and API 36; never require Play Services. Adapter contract suites run with deterministic fixtures; no production accounts or credentials in CI.
+- [ ] Verify `./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest` exits 0 on clean checkout. Release workflow is a separate protected-tag job: sign APK using protected CI secrets, emit SHA-256, SBOM/license inventory and provenance, and publish GitHub Release only. Keep RuStore for a later workflow with distinct credentials.
 - [ ] Commit `build: establish Android app and CI baseline` with Codex coauthor trailer.
 
 #### Task 3: Implement approved visual shell and core navigation
@@ -214,7 +216,7 @@ Database migrations live alongside Room schema exports in `app/schemas/`. All st
 - [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` and instrumented Keystore tests on Android API floor/current.
 - [ ] Commit `feat(sessions): persist and refresh isolated issuer sessions` with Codex coauthor trailer.
 
-### Phase 4 — first real retailer adapter
+### Phase 4 — first real retailer adapter and alpha
 
 #### Task 9: Implement the approved issuer login and capabilities
 
@@ -227,7 +229,7 @@ Database migrations live alongside Room schema exports in `app/schemas/`. All st
 
 **Interfaces:**
 - Consumes: Task 8 typed interfaces and Task 1 approved auth/endpoint/sandbox.
-- Produces: one adapter whose `IssuerCapabilities` exactly match the permission record; each operation has typed response/error, per-field freshness, and minimal requested scopes.
+- Produces: one adapter whose `IssuerCapabilities` exactly match the permission record; it must support the approved automatic renew/refresh lifecycle to count toward the five-store release goal. Each operation has typed response/error, per-field freshness and minimal requested scopes.
 
 - [ ] Write adapter contract tests for login/consent cancellation, card fetch, code freshness/expiry, balance freshness, 429/5xx/network, token expiry/rotation, revoke and server schema change.
 - [ ] Implement only those calls and data fields in approved contract; never derive payload or signature from the store APK.
@@ -295,7 +297,7 @@ Database migrations live alongside Room schema exports in `app/schemas/`. All st
 - [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` plus import/export on API floor/current.
 - [ ] Commit `feat(backup): add encrypted wallet archive` with Codex coauthor trailer.
 
-#### Task 13: Integrate additional stores incrementally
+#### Task 13: Integrate stores until five meet the release contract
 
 **Files:**
 - Create per integration: `app/src/main/java/app/koshelek/integration/<issuer>/...`
@@ -305,7 +307,7 @@ Database migrations live alongside Room schema exports in `app/schemas/`. All st
 **Interfaces:**
 - Each adapter implements the Task 8 `IssuerAdapter` contract and exposes only its own verified `IssuerCapabilities`.
 
-- [ ] Select next store by confirmed access, multi-user credentials, sandbox, data scope, cashier verification and support risk; record rationale.
+- [ ] Select the next store by confirmed access, multi-user credentials, automatic refresh lifecycle, sandbox, available loyalty data, cashier verification and support risk; record rationale. Repeat until five adapters meet the release contract; an adapter without automatic refresh does not count.
 - [ ] Repeat Task 9–10 contract, session, freshness, privacy, and user-flow gates for one store per PR.
 - [ ] Add reverse cashier QR only after the issuer gives an approved test flow; store-level capability never inherits from brand sibling.
 - [ ] Commit each adapter separately as `feat(integration): add <issuer>` with Codex coauthor trailer.
@@ -332,8 +334,8 @@ Database migrations live alongside Room schema exports in `app/schemas/`. All st
 
 ## Release acceptance
 
-An integration alpha is ready when one authorized multi-user issuer integration works end to end. A full release additionally requires the separately approved breadth of issuer coverage and capabilities, plus all of these conditions: (1) static cards remain fully offline; (2) sessions survive process restart and refresh safely; (3) visible capabilities match issuer contracts; (4) code expiry and offline eligibility are truthful; (5) cashier QR, if advertised, is confirmed end to end before checkout action; (6) backup, privacy, security, and accessibility review passes; and (7) PR/tag pipelines produce the reviewed release artifact. If partner onboarding blocks this criterion, continue research/negotiation and internal technical work without declaring the app’s integration goal complete or shipping a placeholder.
+An integration alpha is ready when one authorized multi-user issuer integration works end to end. The first full public release requires at least five retailer integrations, each with in-app authorization, durable session recovery, automatic token refresh/renew through the issuer-supported lifecycle, a current loyalty card/code and all loyalty data available under the approved issuer scopes. It also requires: (1) static cards remain fully offline; (2) sessions survive process restart and refresh safely; (3) visible capabilities match issuer contracts; (4) code expiry and offline eligibility are truthful; (5) cashier QR, if advertised, is confirmed end to end before checkout action; (6) backup, privacy, security, and accessibility review passes; and (7) PR/tag pipelines produce the reviewed release artifact. If partner onboarding blocks this criterion, continue research/negotiation and internal technical work without declaring the app’s integration goal complete or shipping a placeholder.
 
 ## Execution note
 
-This plan deliberately leaves exact Android API/dependency versions and first issuer selection as review gates. Once the user approves the spec, concept, and plan, start a new `feature/*` branch from `develop`; no changes directly to protected branches. Each task is a separate reviewable PR/commit slice, and application tests are run during implementation only after that approval.
+After visual approval, begin the local app foundation on a new `feature/*` branch from `develop`; no changes directly to protected branches. Retailer access discovery runs alongside foundation; only a specific adapter depends on its own permission record. Ship first through CI-produced GitHub Releases, then add RuStore as a later channel. Each task is a separate reviewable PR/commit slice, and application tests are run during implementation only after that approval.
