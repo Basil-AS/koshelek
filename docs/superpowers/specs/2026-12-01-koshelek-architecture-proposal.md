@@ -1,6 +1,6 @@
 # Koshelek: интеграционная архитектура и UX
 
-**Статус:** local-first/integration-first направление одобрено. Полные экранные макеты и архитектура подготовлены к финальному визуальному review. До визуального одобрения приложение не реализовывать. Магазинные приложения — целевая область исследования; CardsMobile «Кошелёк» не является магазином и не входит в целевой список из 13.
+**Статус:** local-first/integration-first направление одобрено. Полные экранные макеты и архитектура подготовлены к финальному визуальному review. До визуального одобрения приложение не реализовывать.
 
 ## Цель и продуктовая граница
 
@@ -100,7 +100,7 @@ Camera permission запрашивается только для сканиро�
 ## Зафиксированные решения и граница review
 
 - Один реальный магазин — интеграционная альфа; первый полноценный публичный релиз требует минимум **пять** независимо разрешённых интеграций. Каждая считается только при входе внутри Koshelek, долговременной сессии с восстановлением после перезапуска, автоматическом штатном refresh/renew, актуальной карте/коде и всех данных программы, доступных клиенту по разрешённым scopes. Интеграция без автоматического token lifecycle не входит в эти пять. Данные, которые сам issuer не предоставляет, обозначать как недоступные, не симулировать.
-- Целевой охват — 13 магазинных приложений/программ лояльности из [матрицы](../../../research/integration-opportunities.md). CardsMobile «Кошелёк» не магазин и не интеграционная платформа для входа в аккаунт магазина.
+- Целевой охват — 13 магазинных приложений/программ лояльности из [матрицы](../../../research/integration-opportunities.md).
 - Android: Kotlin, Jetpack Compose, Material 3 Expressive, Room 2.8.5, Android Keystore; minSdk 29, compileSdk/targetSdk 36 (последняя стабильная платформа на 01.12.2026). Только стабильные зависимости и без обязательного GMS.
 - Стабильный набор на 01.12.2026: Kotlin 2.4.21, AGP 9.5.0, Gradle 9.6.0/JDK 17, Compose UI 1.13.0 + Material3 Expressive 1.5.0 (BOM 2026.11.01), Room 2.8.5, CameraX 1.7.0, Navigation3 1.2.2, WorkManager 2.12.0. Повторно проверить официальные [Kotlin releases](https://kotlinlang.org/releases.html), [AGP release notes](https://developer.android.com/build/releases/agp-9-5-0-release-notes), [Compose](https://developer.android.com/jetpack/androidx/releases/compose), [Room](https://developer.android.com/jetpack/androidx/releases/room), [CameraX](https://developer.android.com/jetpack/androidx/releases/camera) при настройке сборки.
 - Распространение: сначала подписанные артефакты GitHub Releases через CI, затем отдельный этап RuStore; перед публичным sideload перепроверить [Android Developer Verification](https://developer.android.com/developer-verification).
