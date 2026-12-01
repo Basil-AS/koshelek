@@ -94,15 +94,15 @@ Store authorization discovery is a continuing per-adapter workstream and does no
 - Produces: reproducible debug build and CI jobs `:app:assembleDebug`, `:app:lintDebug`, `:app:testDebugUnitTest`.
 
 - [ ] Add Gradle wrapper with pinned Gradle/JDK/AGP versions selected for the stable Compose release.
-- [ ] Add minimal single-module Compose app and explicit INTERNET/camera permissions; camera remains runtime request-on-use.
-- [ ] PR CI runs reproducible debug build, lint, unit tests, dependency/license checks and secret scanning. After the test app exists, add AOSP/no-GMS emulator checks at API 29 and API 36; never require Play Services. Adapter contract suites run with deterministic fixtures; no production accounts or credentials in CI.
+- [ ] Add minimal single-module Android app configured for Compose and explicit INTERNET/camera permissions; camera remains runtime request-on-use. The launchable Compose shell and no-GMS emulator checks belong to Task 3.
+- [ ] PR CI runs reproducible debug build, lint, unit tests, dependency/license checks and secret scanning. Add AOSP/no-GMS emulator checks at API 29 and API 36 with the first launchable app shell in Task 3; never require Play Services. Adapter contract suites run with deterministic fixtures; no production accounts or credentials in CI.
 - [ ] Verify `./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest` exits 0 on clean checkout. Release workflow is a separate protected-tag job: sign APK using protected CI secrets, emit SHA-256, SBOM/license inventory and provenance, and publish GitHub Release only. Keep RuStore for a later workflow with distinct credentials.
 - [ ] Commit `build: establish Android app and CI baseline` with Codex coauthor trailer.
 
 #### Task 3: Implement approved visual shell and core navigation
 
 **Files:**
-- Create: `app/src/main/java/app/koshelek/app/MainActivity.kt`
+- Modify: `app/src/main/java/app/koshelek/app/MainActivity.kt`
 - Create: `app/src/main/java/app/koshelek/app/AppNavHost.kt`
 - Create: `app/src/main/java/app/koshelek/design/KoshelekTheme.kt`
 - Create: `app/src/main/java/app/koshelek/design/ColorTokens.kt`
@@ -116,6 +116,7 @@ Store authorization discovery is a continuing per-adapter workstream and does no
 - [ ] Add theme contract tests for light/dark palettes, semantic freshness roles, and minimum 48dp interactive targets.
 - [ ] Implement shell against the approved concept; avoid fake integration controls or fabricated sample retailer data in release UI.
 - [ ] Implement optional app lock with BiometricPrompt/device-credential fallback; gate private foreground UI after configured idle/background interval without gating background refresh. Test timeout, process restart, cancellation and credential fallback.
+- [ ] Add AOSP/no-GMS launch smoke checks on API 29 and API 36; verify the app opens with no Google Play services installed.
 - [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` and render at font scale 1.0/1.3, TalkBack, reduced motion, light/dark.
 - [ ] Commit `feat(ui): add approved wallet shell` with Codex coauthor trailer.
 
