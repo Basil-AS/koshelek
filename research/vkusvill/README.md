@@ -12,7 +12,7 @@
 - В classes4.dex `CameraViewModel$cashBoxQR$1.invokeSuspend` действительно создаёт объект CashBox.
 - `core.common.models.qrCashbox.QrProducts`, `ScanYourselfApi`, `ScanYourselfRepository`, `ScanYourselfRepositoryImpl`. Целевой разбор подтвердил `ScanYourselfApi` с Retrofit `@FormUrlEncoded @POST("qr/getQRMobile/")`, полями `sGUID`, `sPARAMS` и ответом `CashBox`.
 Это сильное подтверждение отдельного клиентского пути сканирования QR кассы. Однако привязку покупки к аккаунту, подтверждение/завершение операции, допустимость стороннего вызова, наличие/отсутствие других способов предъявления карты и формат кассового QR нужно проверить отдельно.
-Не путать с `ui.screens.qr.QrViewModel`: его метод o в classes4.dex создаёт coroutine requestProductByBarcode$1/$2/$3, конструктор обращается к QrProductRepository. Это сценарий поиска товара. Отдельно присутствуют HistoryCheckBindFragment/ViewModel и ManualEntryCheckActivity — привязка чека.
+Не путать с `ui.screens.qr.QrViewModel`: его метод o в classes4.dex создаёт coroutine requestProductByBarcode$1/$2/$3, конструктор обращается к QrProductRepository. Это сценарий поиска товара. Отдельно присутствуют HistoryCheckBindFragment/ViewModel и ManualEntryCheckActivity — признаки отдельного сценария привязки чека; runtime не подтверждён.
 `CardsApi` содержит 18 обфусцированных методов; CardNumberBody — модель номера карты. Номер карты в приложении присутствует, но показ персонального QR не подтверждён.
 
 ## Приватность
