@@ -26,7 +26,7 @@
 
 ## Review Focus
 
-1. Rotating refresh token used concurrently by multiple requests — session task asserts single-flight and atomic credential replacement.
+1. Rotating refresh token used concurrently by multiple requests — session task asserts single-flight and atomic credential replacement. Process death after issuer rotation but before local commit cannot be made distributed-atomic; fault-inject this boundary and transition safely to recovery/reauth without blindly replaying the old token.
 2. Process death / Keystore invalidation — persistence task verifies restore or safe reauthentication without plaintext fallback.
 3. Expired or unknown dynamic-code validity while offline — snapshot task ensures stale/unknown data is never labeled current.
 4. Malformed, unrelated, oversized, or unrecognized QR input — scanner task ensures bounded parsing and no network call before confirmation.
@@ -115,6 +115,7 @@ Store authorization discovery is a continuing per-adapter workstream and does no
 
 - [ ] Add theme contract tests for light/dark palettes, semantic freshness roles, and minimum 48dp interactive targets.
 - [ ] Implement shell against the approved concept; avoid fake integration controls or fabricated sample retailer data in release UI.
+- [ ] Implement optional app lock with BiometricPrompt/device-credential fallback; gate private foreground UI after configured idle/background interval without gating background refresh. Test timeout, process restart, cancellation and credential fallback.
 - [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` and render at font scale 1.0/1.3, TalkBack, reduced motion, light/dark.
 - [ ] Commit `feat(ui): add approved wallet shell` with Codex coauthor trailer.
 
@@ -153,7 +154,7 @@ Store authorization discovery is a continuing per-adapter workstream and does no
 - Produces: manual entry, scan-result review, edit/search/favorite, and fullscreen rendering via `BarcodeRenderer.render(payload, symbology, width, height): Bitmap?`.
 
 - [ ] Test representative UPC-A, EAN-13, Code 128, QR, PDF417 and invalid values; assert exact decoded payload when re-decoded.
-- [ ] Implement manual add/edit and stable fixed code frame. Mask number until user requests reveal. Increase brightness only while display screen is resumed and restore original value on every exit path.
+- [ ] Implement manual add/edit and stable fixed code frame. Mask number until user requests reveal. Apply `FLAG_SECURE` to dynamic-code display (screenshots/non-secure displays), hide sensitive Recents preview, and verify those states. Increase brightness only while display screen is resumed and restore original value on every exit path.
 - [ ] Verify offline behavior with network disabled and screen rotation/process recreation; verify printed/screen scanner readability on real checkout equipment before release.
 - [ ] Commit `feat(wallet): add and present static cards` with Codex coauthor trailer.
 
@@ -184,15 +185,16 @@ Store authorization discovery is a continuing per-adapter workstream and does no
 - Create: `app/src/main/java/app/koshelek/security/RecordCipher.kt`
 - Create: `app/src/test/java/app/koshelek/security/RecordCipherTest.kt`
 - Modify: `app/src/main/AndroidManifest.xml`
-- Create: `app/src/main/res/xml/backup_rules.xml`
+- Create: `app/src/main/res/xml/backup_rules.xml` (Android 12+ extraction rules)
+- Create: `app/src/main/res/xml/backup_legacy_rules.xml` (Android 11 and older)
 
 **Interfaces:**
 - Produces: `RecordCipher.encrypt(plaintext, associatedData): Ciphertext` and `decrypt(ciphertext, associatedData): Plaintext`; AEAD with unique nonce; platform implementation uses Keystore-wrapped data key and maintained crypto dependency if selected.
 
-- [ ] Test wrong associated data, nonce/ciphertext bit flip, alias invalidation, key unavailable, and secret redaction.
-- [ ] Exclude local DB/preferences from Android backup and device transfer on supported API levels.
-- [ ] Implement Keystore lifecycle; never fall back to plaintext.
-- [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` and backup-rule inspection across min/target APIs.
+- [ ] Use versioned AES/GCM/NoPadding envelope with 128-bit tag and provider-generated fresh IV stored beside ciphertext; test IV presence/length, reject caller-supplied IV on encrypt, smoke-check distinct IVs across encryptions, reject malformed/truncated IV or tag, wrong associated data, ciphertext bit flip, alias invalidation, key unavailable, and secret redaction. Nonce uniqueness is enforced by the provider-generated random-IV path, not inferred from a local reuse detector.
+- [ ] Wire both `android:dataExtractionRules` and `android:fullBackupContent`; explicitly exclude app data from cloud backup and device-to-device transfer on Android 12+, and from legacy backup on Android 11 and older.
+- [ ] Store a versioned wrapped data key under a per-install Keystore wrapping alias. If ciphertext exists but alias is missing/invalid, never recreate the key silently; distinguish transient Keystore unavailability from irrecoverable key loss/corruption and never fall back to plaintext.
+- [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` and inspect both backup-rule formats; check behavior across API 29–30 and 31+ (including cloud backup and device transfer).
 - [ ] Commit `feat(security): protect local sensitive records` with Codex coauthor trailer.
 
 #### Task 8: Persist isolated accounts and recoverable sessions
@@ -211,7 +213,7 @@ Store authorization discovery is a continuing per-adapter workstream and does no
 - `SessionVault`: `load(issuerId, accountId)`, `saveAtomically(session)`, `delete(issuerId, accountId)`.
 - `SessionCoordinator`: `withValidSession(issuerId, accountId, operation)` serializes refresh and retries only safe reads once.
 
-- [ ] Test concurrent refresh, rotated refresh token persisted before success, 401 once for idempotent read, no retry for mutation, invalid_grant→reauth-required, process restart, and same-issuer two-account isolation.
+- [ ] Test concurrent refresh, rotated refresh token persisted before success, process death between remote rotation and local commit, 401 once for idempotent read, no retry for mutation, invalid_grant→reauth-required, process restart, reinstall/restore and key invalidation/unavailability states, and same-issuer two-account isolation.
 - [ ] Implement Room metadata plus encrypted credentials and account-bound associated data.
 - [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` and instrumented Keystore tests on Android API floor/current.
 - [ ] Commit `feat(sessions): persist and refresh isolated issuer sessions` with Codex coauthor trailer.
@@ -327,7 +329,7 @@ Store authorization discovery is a continuing per-adapter workstream and does no
 - Release workflow consumes a protected release tag and CI-managed signing secret; emits a signed artifact and checksums, publishes GitHub Release only through approved release flow.
 
 - [ ] Verify offline manual cards, each real adapter, process death, token expiry/revoke, accessibility/font scale, low-memory/background recovery, scanner symbologies and target retail checkout device.
-- [ ] Review network security, scopes/minimal collection, backup exclusion, log redaction, dependency licenses/SBOM, Keystore invalidation and archive threat model.
+- [ ] Review TLS system trust/hostname verification, no cleartext/trust-all override, scopes/minimal collection, backup exclusion, log/crash/diagnostic/WorkManager/Intent redaction, notification privacy, dynamic-code screenshot policy, dependency licenses/SBOM, Keystore invalidation and archive threat model.
 - [ ] Require PR checks `assembleDebug`, `lintDebug`, `testDebugUnitTest`, connected tests where configured, adapter contract suites and dependency/security checks before merge.
 - [ ] Create `release/*` from `develop`, review release PR, tag only after approved CI; CI builds/signs/publishes. No manual APK distribution that skips project CI.
 - [ ] Commit `ci: add verified Android release workflow` with Codex coauthor trailer.
