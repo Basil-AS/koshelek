@@ -13,11 +13,11 @@ Package com.platfomni.rulybka; versionCode 11165; min API 26, target 36. Оди�
 - BarcodeResponse: data:BFFBarcode, message:String, success:boolean.
 - ui.barcode.repository.BarcodeRepositoryImpl: BFFGetBarcodeUseCase, DataStoreManager и boolean поле; отдельные coroutine clearCachedBarcode, clearLoyaltyCardNumber, observeBarcode, reloadBarcode, syncBarcodeInBackground.
 - LoyaltyHomeViewModel содержит поля BFFGetVipInfoUseCase, AccountRepository, TariffsRepository, BFFGetCardsBalanceUseCase, MindboxRepository, BarcodeRepository и StateFlow; coroutine fetchQRcode, reloadVipInfo.
-- BFFBarcodeRepository, BFFService, строка /api/barcode. Это статический кандидат API; точная привязка HTTP-аннотации к методу не восстановлена.
+- `BarcodeRepositoryImpl.observeBarcode` при доступной авторизации получает токен и вызывает GET `/api/barcode`; ответные `barcode` и `cardNumber` сохраняются отдельно в DataStore. Есть чтение сохранённого QR-значения, очистка отдельных полей и фоновая синхронизация. Это подтверждает клиентский путь и кэширование; не доказывает, что UI показывает сохранённое без сети, его свежесть или acceptance на кассе.
 - QrCodeDialogData, QrCodeState (Loading/Error/Success), activity_show_qrcode_with_error_connection.xml.
 - CardLinkingInfo, CardRegistrationInfo, CardsUserResponse, SearchByPhoneResponse; ActivateCardViewModel с checkCard/createContact/loadUser. Есть балансы, VIP, история карты, тарифы и купоны.
 
-Вывод: идентификатор карты и предъявляемый barcode разделены. Есть удалённое получение, локальное хранение и синхронизация кода; QR UI не доказывает конкретную символогию ответа. Точный TTL, алгоритм, правила офлайн и связность BFF-вызовов не подтверждены. Не считать barcode автоматически равным cardNumber.
+Вывод: идентификатор карты и предъявляемый barcode разделены. Есть удалённое получение, локальное хранение и синхронизация кода; QR UI не доказывает конкретную символогию ответа. Точный TTL, алгоритм, офлайн-пригодность сохранённого значения и кассовое принятие не подтверждены. Не считать barcode автоматически равным cardNumber.
 
 ## Приватность и зависимости
 

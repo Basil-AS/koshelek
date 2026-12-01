@@ -20,3 +20,4 @@ Thumbs.db
 AGENT.local.md
 *.apk
 *.aab
+.worktrees/
