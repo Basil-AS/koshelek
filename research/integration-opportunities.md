@@ -77,3 +77,19 @@ APK показывает, что поставляемое официальное
 ## Поправки после повторного аудита
 
 См. [сводную модель и уровни доказательств](apk-audit/koshelek-apk-research.md). Локальная генерация, server-issued артефакты, списки инструментов, кэш, offline eligibility и входящий QR — разные механизмы. Статический технический потенциал не меняет статус допуска ни одной программы. ВкусВилл остаётся кандидатом discovery, но не гарантированным первым адаптером. Full gate соответствует [DESIGN.md](../DESIGN.md); статическая карта, непроверенный код, частичные данные или мок не засчитываются.
+
+## Повторный аудит остальных семи программ
+
+[Отчёт](apk-audit/remaining-seven-apk-research.md) · [реестр](apk-audit/remaining-seven-apk-inventory.json) · [оба аудита](apk-audit/README.md). Все 13 программ теперь охвачены статической перепроверкой, не live интеграцией. Технические уточнения (не новый рейтинг или подтверждение доступа):
+
+| Программа | Дополнительная доказательная база | Дополнительный gate |
+| --- | --- | --- |
+| Улыбка радуги | BFF/SSO refresh branch и раздельные DataStore записи (C) | Атомарный связанный snapshot, подтверждённый срок/формат |
+| Магнолия | JS server payload → SVG, активный polling, blocked/refresh/failure (C) | Подтверждённый loyalty auth, offline и TTL отдельно |
+| Пятёрочка | Remote-config URL provider, список карт (C), общие X5 descriptors (M) | Независимый brand contract, origins/scopes, QR readiness |
+| ВинЛаб | Store context, expiry offset parsing, history service (C) | Absolute deadline, context change, раздельные audiences если нужны |
+| SPAR | QR read/status, signup/verify/refresh/logout, qr_statuses (C); static/dynamic/spend (M) | Регион/оператор, статус/bonus eligibility, запрет скрытых mutations |
+| Бристоль | AOT markers (M), BL edges (C), ранее восстановленные batch/cache semantics (R) | Доказать batch selection/consumed/expiry/offline, отделить payment |
+| Красное & Белое | QRDiscount time checks и UserDiscountWrapper (C) | Не считать promo артефакт основной картой; установить primary checkout |
+
+Ни одному магазину не повышать статус доступа на основании APK. Full остаётся по DESIGN.md (1/5/13); доступ конкретного issuer блокирует только этот adapter, не P1–P4.

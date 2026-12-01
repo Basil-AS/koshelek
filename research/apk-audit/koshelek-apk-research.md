@@ -324,3 +324,7 @@ LoyaltyCardService.GetLoyaltyCode
 - [Архитектурная спецификация](https://github.com/Basil-AS/koshelek/blob/0ada8a38ca4e7d9e18c468f3061de970d0044a86/docs/superpowers/specs/2026-12-01-koshelek-architecture-proposal.md)
 - [Implementation plan](https://github.com/Basil-AS/koshelek/blob/0ada8a38ca4e7d9e18c468f3061de970d0044a86/docs/superpowers/plans/2026-12-01-koshelek-integration-first.md)
 - [Матрица 13 магазинов](https://github.com/Basil-AS/koshelek/blob/0ada8a38ca4e7d9e18c468f3061de970d0044a86/research/integration-opportunities.md)
+
+## Продолжение исследования
+
+Ограничение на шесть комплектов относится к этой партии. [Вторая партия](remaining-seven-apk-research.md) охватывает оставшиеся семь программ; [общий индекс и реестры](README.md) фиксируют полный охват 13 программ. Ранее отмеченные неизвестные не считаются автоматически разрешёнными.

@@ -6,7 +6,7 @@
 
 ## Состояние
 
-- Исследованы 13 программ лояльности (36 APK); повторно проверены шесть комплектов (20 APK).
+- Исследованы 13 программ лояльности (36 APK); все 13 повторно статически проверены в двух партиях (20 + 16 APK).
 - Android build/CI foundation в develop создан в [PR #7](https://github.com/Basil-AS/koshelek/pull/7). Запускаемого приложения, локального кошелька и рабочих магазинных интеграций ещё нет.
 - Интеграционная альфа: одна полноценная программа. Первый полноценный публичный релиз: минимум пять. Целевой охват: 13.
 - Следующий технический этап: P1 — запускаемая Compose-оболочка; P2 — защищённый локальный кошелёк. Исследование доступности интеграций выполняется параллельно.
@@ -19,7 +19,7 @@
 - [План реализации](docs/superpowers/plans/2026-12-01-koshelek-integration-first.md)
 - [Исследование программ лояльности](research/README.md)
 - [Матрица 13 программ](research/integration-opportunities.md)
-- [Повторный аудит APK](research/apk-audit/koshelek-apk-research.md) · [реестр версий и SHA-256](research/apk-audit/koshelek-apk-inventory.json)
+- [Аудит всех 13 программ и реестры SHA-256](research/apk-audit/README.md)
 - [Макеты Calm Ledger](docs/superpowers/specs/2026-12-01-koshelek-visual-mockups.html)
 
 Предыдущий прототип сохранён в [истории Git](https://github.com/Basil-AS/koshelek/tree/a182b2908644608e6e906575d7ecfa0a4dac684a) и не является базой новой реализации. Лицензия исходного проекта ещё не выбрана.

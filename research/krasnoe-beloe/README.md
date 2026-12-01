@@ -21,3 +21,11 @@ QrCodeDataModel: поля checkData, productData, seriesData, shopData, мето
 
 ## Границы исследования
 Целевой статический анализ присланных APK: AndroidManifest, ZIP, DEX string/type/class/method/field tables, выборочно JavaScript или ASCII-строки нативного AOT. Не проводились запуск приложения, запросы к серверам, авторизация и кассовые операции; подписи не проверялись криптографически (извлечены отпечатки сертификатов). Наличие класса, строки, ресурса, SDK или feature flag не доказывает активацию функции. Не установленные параметры не следует подставлять в реализацию. Для интеграции проверять официально разрешённые интерфейсы и собственную тестовую учётную запись.
+
+## Повторная независимая проверка
+
+[Отчёт второй партии](../apk-audit/remaining-seven-apk-research.md) · [Инвентарь](../apk-audit/remaining-seven-apk-inventory.json). VersionCode совпадает с предыдущим исследованием; совпадение всех прежних SHA-256 не установлено.
+
+C: getExpirationTime/isQRValidByTime используют начало QR, hashExpire и TimeUnit.SECONDS; дополнительно UserDiscountWrapper.addWithQRExpirationUpdate/replaceWith вызывают setQrStartTimeUnix. Это подтверждает связь QRDiscount с моделью скидок, но не основной карты. QrCodeDataModel.getFromJson читает shop/check/series/product; не классифицировать как cashier loyalty без доказательства. Основная карта, renewal, checkout U.
+
+Смещения и методы приведены в отчёте. Динамические тесты, серверный контракт и кассовое принятие не подтверждены.
