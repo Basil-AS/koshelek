@@ -1,0 +1,300 @@
+{
+  "scope": "Static inspection, 7 retailer packages / 16 APKs; SHA-256 file hashes and extracted signer certificate fingerprints, not signature validation. DEX counts are sums of tables, not deduplicated methods. Native library count is ZIP entries, including ABIs.",
+  "applications": [
+    {
+      "id": "ulybka-radugi",
+      "name": "Улыбка радуги",
+      "package": "com.platfomni.rulybka",
+      "version_name": "2.39.4",
+      "version_code": 11165,
+      "min_sdk": 26,
+      "target_sdk": 36,
+      "compile_sdk": 35,
+      "stack": "Android/JVM",
+      "dex_class_definitions": 65390,
+      "dex_method_id_entries": 254366,
+      "dex_string_id_entries": 197143,
+      "base_permission_count": 32,
+      "apks": [
+        {
+          "part": "base",
+          "bytes": 126869519,
+          "sha256": "46661f48beef8f4091b802d057f50b8af7057bb3f3e725981d390782d4a2bdf6",
+          "version_code": 11165,
+          "signer_certificate_sha256": [
+            "d26b31329022371aad2d4e3d314c5105df153c60c1c9f8363c13da7fecb48340"
+          ],
+          "dex_count": 5,
+          "native_libraries_count": 32
+        }
+      ]
+    },
+    {
+      "id": "magnolia",
+      "name": "Магнолия",
+      "package": "ru.shop.mgnl.app",
+      "version_name": "3.6.06",
+      "version_code": 3606,
+      "min_sdk": 26,
+      "target_sdk": 36,
+      "compile_sdk": 36,
+      "stack": "Capacitor/JavaScript",
+      "dex_class_definitions": 12388,
+      "dex_method_id_entries": 86400,
+      "dex_string_id_entries": 86571,
+      "base_permission_count": 33,
+      "apks": [
+        {
+          "part": "base",
+          "bytes": 40813959,
+          "sha256": "77c7544dccc4486bdf676e2c435a02f23e5cf4b5c39a59a6c77d2ca3013cf094",
+          "version_code": 3606,
+          "signer_certificate_sha256": [
+            "24cd2cdc056da407e0abc0492f754fe85b49c9e87b70356290131bf2e3d2675d"
+          ],
+          "dex_count": 2,
+          "native_libraries_count": 16
+        }
+      ]
+    },
+    {
+      "id": "pyaterochka",
+      "name": "Пятёрочка",
+      "package": "ru.pyaterochka.app.browser",
+      "version_name": "4.3.0",
+      "version_code": 103917831,
+      "min_sdk": 28,
+      "target_sdk": 36,
+      "compile_sdk": 37,
+      "stack": "Android/JVM",
+      "dex_class_definitions": 83517,
+      "dex_method_id_entries": 444447,
+      "dex_string_id_entries": 374643,
+      "base_permission_count": 29,
+      "apks": [
+        {
+          "part": "base",
+          "bytes": 83756126,
+          "sha256": "63c5ec3a4a80283df25bd0d17865e9d59acdd88b3079cfd7adc69fe54f91ebef",
+          "version_code": 103917831,
+          "signer_certificate_sha256": [
+            "32d7fea65906cd6d0e6a9279fb85789dc571a28388738fe41f6f8a7612545b47"
+          ],
+          "dex_count": 7,
+          "native_libraries_count": 0
+        },
+        {
+          "part": "config.arm64_v8a",
+          "bytes": 41350059,
+          "sha256": "8b033d9b6d0d9336493896c03920cd496b6bf784a7276957ab8181d07c3ac161",
+          "version_code": 103917831,
+          "signer_certificate_sha256": [
+            "32d7fea65906cd6d0e6a9279fb85789dc571a28388738fe41f6f8a7612545b47"
+          ],
+          "dex_count": 0,
+          "native_libraries_count": 8
+        },
+        {
+          "part": "config.ru",
+          "bytes": 37210,
+          "sha256": "9a2eae664c19b2ee2475a8206eb1692f96d20eef2125f664ccf8664c9d9237e9",
+          "version_code": 103917831,
+          "signer_certificate_sha256": [
+            "32d7fea65906cd6d0e6a9279fb85789dc571a28388738fe41f6f8a7612545b47"
+          ],
+          "dex_count": 0,
+          "native_libraries_count": 0
+        },
+        {
+          "part": "config.xxxhdpi",
+          "bytes": 661672,
+          "sha256": "f5633ec58e47522d89fecbfc47baae41901354a1f6f9fed2f71db772f729ac07",
+          "version_code": 103917831,
+          "signer_certificate_sha256": [
+            "32d7fea65906cd6d0e6a9279fb85789dc571a28388738fe41f6f8a7612545b47"
+          ],
+          "dex_count": 0,
+          "native_libraries_count": 0
+        }
+      ]
+    },
+    {
+      "id": "winelab",
+      "name": "ВинЛаб",
+      "package": "ru.winelab",
+      "version_name": "5.35.0",
+      "version_code": 5350,
+      "min_sdk": 26,
+      "target_sdk": 36,
+      "compile_sdk": 36,
+      "stack": "Android/JVM",
+      "dex_class_definitions": 95440,
+      "dex_method_id_entries": 607817,
+      "dex_string_id_entries": 553702,
+      "base_permission_count": 34,
+      "apks": [
+        {
+          "part": "base",
+          "bytes": 135959268,
+          "sha256": "26eb2676534e8d886a71ba88bac3979f9c63eda177ac01c6d64022ef027828d9",
+          "version_code": 5350,
+          "signer_certificate_sha256": [
+            "dc60e058b6a324ef0a04e6fd266fd53a634140be0eaf0b98eed220d669103a64"
+          ],
+          "dex_count": 10,
+          "native_libraries_count": 0
+        },
+        {
+          "part": "config.arm64_v8a",
+          "bytes": 27677803,
+          "sha256": "69d9e7a0d2361d0e4cc700eab3bac047f83ae4cf25348ecf358dd313dfa840ab",
+          "version_code": 5350,
+          "signer_certificate_sha256": [
+            "dc60e058b6a324ef0a04e6fd266fd53a634140be0eaf0b98eed220d669103a64"
+          ],
+          "dex_count": 0,
+          "native_libraries_count": 10
+        },
+        {
+          "part": "config.xxxhdpi",
+          "bytes": 7760736,
+          "sha256": "0a33a00a886c82d17388791d9e0ca3c66ac2353f513cf70eb2108b1528698288",
+          "version_code": 5350,
+          "signer_certificate_sha256": [
+            "dc60e058b6a324ef0a04e6fd266fd53a634140be0eaf0b98eed220d669103a64"
+          ],
+          "dex_count": 0,
+          "native_libraries_count": 0
+        },
+        {
+          "part": "config.ru",
+          "bytes": 123387,
+          "sha256": "653e390471e36799a61e5ec1bb763e10916fa8b204d926233757e3548f206a1e",
+          "version_code": 5350,
+          "signer_certificate_sha256": [
+            "dc60e058b6a324ef0a04e6fd266fd53a634140be0eaf0b98eed220d669103a64"
+          ],
+          "dex_count": 0,
+          "native_libraries_count": 0
+        }
+      ]
+    },
+    {
+      "id": "spar",
+      "name": "SPAR",
+      "package": "ru.myspar",
+      "version_name": "2.0.1",
+      "version_code": 1268,
+      "min_sdk": 26,
+      "target_sdk": 37,
+      "compile_sdk": 37,
+      "stack": "Android/JVM (obfuscated)",
+      "dex_class_definitions": 29717,
+      "dex_method_id_entries": 147891,
+      "dex_string_id_entries": 112123,
+      "base_permission_count": 26,
+      "apks": [
+        {
+          "part": "base",
+          "bytes": 147999378,
+          "sha256": "7e677a465478b4402e15619d872d2a307599081dd200167a589d3046a1fe55e8",
+          "version_code": 1268,
+          "signer_certificate_sha256": [
+            "1b7dfd1b29a27eaa89414ec6076368cdb18070bdd236a82284a7a765fc4ae2c3"
+          ],
+          "dex_count": 3,
+          "native_libraries_count": 32
+        }
+      ]
+    },
+    {
+      "id": "bristol",
+      "name": "Бристоль",
+      "package": "ru.bristol.bristol_app",
+      "version_name": "9.0.7",
+      "version_code": 1074,
+      "min_sdk": 24,
+      "target_sdk": 36,
+      "compile_sdk": 36,
+      "stack": "Flutter/Dart AOT",
+      "dex_class_definitions": 24862,
+      "dex_method_id_entries": 145726,
+      "dex_string_id_entries": 130145,
+      "base_permission_count": 19,
+      "apks": [
+        {
+          "part": "base",
+          "bytes": 42896910,
+          "sha256": "e82039c9cc4a8573e6f61d75eaf3c174e7ac0e944bc42a878256987f8d0bbc40",
+          "version_code": 1074,
+          "signer_certificate_sha256": [
+            "36d17a90c41563dc199d3a8a84f29a758fd6e1fef980e61e26775336661ee025"
+          ],
+          "dex_count": 4,
+          "native_libraries_count": 0
+        },
+        {
+          "part": "config.arm64_v8a",
+          "bytes": 70005907,
+          "sha256": "bd5f33b7e2f95efa44174b78b944392f78780a4f4ade63dd4f46382059526e36",
+          "version_code": 1074,
+          "signer_certificate_sha256": [
+            "36d17a90c41563dc199d3a8a84f29a758fd6e1fef980e61e26775336661ee025"
+          ],
+          "dex_count": 0,
+          "native_libraries_count": 11
+        },
+        {
+          "part": "config.ru",
+          "bytes": 37300,
+          "sha256": "990d092b2225e9b09d32a8b855cff7aaa618f69e7a308406f639c861927182c7",
+          "version_code": 1074,
+          "signer_certificate_sha256": [
+            "36d17a90c41563dc199d3a8a84f29a758fd6e1fef980e61e26775336661ee025"
+          ],
+          "dex_count": 0,
+          "native_libraries_count": 0
+        },
+        {
+          "part": "config.xxxhdpi",
+          "bytes": 79441,
+          "sha256": "e2668d44926b7f9d2b56b4c5b82b1975b945680d863829756aa845f2f4fecae7",
+          "version_code": 1074,
+          "signer_certificate_sha256": [
+            "36d17a90c41563dc199d3a8a84f29a758fd6e1fef980e61e26775336661ee025"
+          ],
+          "dex_count": 0,
+          "native_libraries_count": 0
+        }
+      ]
+    },
+    {
+      "id": "krasnoe-beloe",
+      "name": "Красное & Белое",
+      "package": "ru.napoleonit.kb",
+      "version_name": "3.4.3",
+      "version_code": 183,
+      "min_sdk": 26,
+      "target_sdk": 36,
+      "compile_sdk": 36,
+      "stack": "Android/JVM",
+      "dex_class_definitions": 11173,
+      "dex_method_id_entries": 56252,
+      "dex_string_id_entries": 42256,
+      "base_permission_count": 24,
+      "apks": [
+        {
+          "part": "base",
+          "bytes": 59273788,
+          "sha256": "0bbf6dbb67cb33fdb2e0b833fe197edf0a37a38bd5db6475a153215b167fe418",
+          "version_code": 183,
+          "signer_certificate_sha256": [
+            "bb0846ff478ea4721a91fbebeeb3ec8c3af5711587d997d3506865ec1f61fe04"
+          ],
+          "dex_count": 1,
+          "native_libraries_count": 20
+        }
+      ]
+    }
+  ]
+}

@@ -52,3 +52,11 @@ Kotlin/Java, Compose, Retrofit, OkHttp, Kotlin Serialization, ZXing, DataStore (
 ## Границы исследования
 
 AndroidManifest, ZIP, SHA-256, APK Signing Block, DEX string/type/class/field/method tables, выборочный разбор invoke-инструкций с учётом размеров DEX-опкодов. Не выполнена полная декомпиляция, динамическое тестирование, проверка сертификатов или серверных контрактов. Исследованы предоставленные файлы, происхождение из конкретного магазина приложений не подтверждено.
+
+## Повторная независимая проверка
+
+[Отчёт второй партии](../apk-audit/remaining-seven-apk-research.md) · [Инвентарь](../apk-audit/remaining-seven-apk-inventory.json). VersionCode совпадает с предыдущим исследованием; совпадение всех прежних SHA-256 не установлено.
+
+C: подтверждены выбранный storeId и feature flag, repository/service и mapper; DateUtilsKt.toLocalDateTime вызывает OffsetDateTime.parse → Instant → zone → LocalDateTime, default zone — systemDefault. В Koshelek хранить абсолютный deadline и учитывать смену зоны, clock skew и store context. Отдельный HistoryLoyaltyService подтверждён вызовами login/history/details; совместимость токенов U. TTL/кассовое принятие/внешний доступ U.
+
+Смещения и методы приведены в отчёте. Динамические тесты, серверный контракт и кассовое принятие не подтверждены.

@@ -1,344 +1,366 @@
-# Koshelek Integration-First Implementation Plan
+# Koshelek: план реализации
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+**Статус:** действующий план реализации; изменения через PR в develop.
+**Базовое состояние:** `develop` @ `0ada8a38ca4e7d9e18c468f3061de970d0044a86`.
+**Основание:** [архитектура](../specs/2026-12-01-koshelek-architecture-proposal.md), [матрица программ](../../../research/integration-opportunities.md), [APK-аудиты](../../../research/apk-audit/README.md).
 
-**Goal:** Deliver an offline-capable native Android loyalty wallet whose alpha proves one authorized multi-user retailer integration and whose first full public release includes at least five fully working retailer integrations.
+## 1. Цель продукта
 
-**Architecture:** Keep local wallet, account/session vault, issuer adapters, data snapshots, scanner, and UI behind typed domain contracts in one Android app module initially. Use direct HTTPS to issuer/provider systems and ship only issuer-authorized, reviewed capabilities. Release through GitHub PR/CI and tagged CI-produced artifacts.
+Koshelek — единый нативный локальный Android-клиент программ лояльности, предназначенный для предъявления карт, подключения существующих аккаунтов торговых сетей, отображения доступных данных лояльности и выполнения поддерживаемых кассовых сценариев. Основная задача — уменьшить необходимость использования отдельных магазинных приложений, а не только хранить изображения карт.
 
-**Tech Stack (verified 2026-12-01):** Kotlin/KGP 2.4.21, AGP 9.3.1, Gradle 9.6.0, JDK 17; Compose UI 1.11.4 + Material 3 1.4.0 via stable BOM 2026.06.01; Room 2.8.5; Android Keystore; CameraX 1.7.0; Navigation Compose 2.9.8; WorkManager 2.12.0; ZXing Core 3.5.4 renderer. Android minSdk 29, compileSdk/targetSdk 36. API 37 remains Android 17 Beta; Material 3 1.5.0 has minCompileSdk 37 and Compose UI 1.13.0 has minCompileSdk 37.1, so the app will use stable M3 1.4 plus Calm Ledger design tokens/custom components until the platform and compatible release toolchain are stable. Verify the complete dependency graph against the clean Gradle build before implementation.
+Сохраняются следующие продуктовые ограничения:
 
-**Spec:** `docs/superpowers/specs/2026-12-01-koshelek-architecture-proposal.md`; capability evidence: `research/integration-opportunities.md` and `research/verification-2026-12-01.md`.
+- Android, local-first, без собственного backend, облачной синхронизации, обязательного профиля Koshelek, рекламы и аналитики;
+- локальные карты полностью работоспособны без сети и GMS;
+- интеграции используют согласованные механизмы подключения обычных пользователей; отдельные магазинные приложения остаются резервным вариантом;
+- данные и авторизационные секреты защищаются на устройстве; пользователь управляет аккаунтами и переносом собственных данных;
+- отсутствие неработающих кнопок, поддельных балансов, фиктивных QR и симуляции поддержки в пользовательском интерфейсе;
+- первый интеграционный результат — одна полноценная программа, первый полный публичный релиз — минимум пять, конечная цель — все 13 целевых программ;
+- платежи, банковские карты, переводы баллов, изменение профиля и выпуск новых магазинных аккаунтов не входят в базовый объём, если не подтверждены как необходимая часть разрешённого подключения.
 
-## Global Constraints
+Пять полноценных интеграций остаются действующим продуктовым требованием. Их нельзя засчитывать по наличию карточки магазина в UI, по статическим картам или по успешному ответу одного запроса.
 
-- Use the full light/dark Calm Ledger mockups as the current design baseline. The user's later autonomous-delivery instruction authorizes implementation without another visual approval gate; review rendered app screens against the mockups and refine as needed.
-- No Koshelek backend, cloud sync, mandatory profile, ads, or analytics.
-- No private endpoint implementation without issuer/provider permission for a multi-user client.
-- No bypass of pinning, device binding, integrity, anti-abuse, signature, consent, or cashier confirmation.
-- Never embed a shared client secret; use issuer-approved auth and minimum scopes.
-- Keep APKs, decompiled source, credentials, real card payloads, and temporary artifacts out of Git.
-- Static cards work offline and without GMS; cached dynamic data is usable offline only under verified issuer policy and validity.
-- Display only real adapter capabilities; a missing feature has no fake button or placeholder implementation.
-- Session and payload secrets are encrypted with an Android Keystore-protected key and excluded from Android Auto Backup.
-- Use Gitflow short-lived branches and GitHub PRs; no work directly on `main`/`develop`. Require applicable CI before merge, use CI for release builds, and add `Co-authored-by: Codex <codex@openai.com>` to authored commits.
-- Before each commit/PR, inspect exact diff and run the plan’s checks for the changed layer; merge only via approved PR flow.
+## 2. Основания пересмотра предыдущего плана
 
-## Review Focus
+| № | Существующий риск или недостаток | Исправление | Основание |
+|---:|---|---|---|
+| 1 | Предъявление и входящий QR могут ошибочно считаться взаимозаменяемыми | Сохранить требование актуальной карты/кода; кассовый маршрут проверять отдельно | Статический след входящего QR не подтверждает доступную карту или runtime |
+| 2 | Один магазин фактически ассоциируется с одной картой и одним кодом | `IssuerAccount` → 0..N инструментов → 0..N допустимых представлений | Лента: список карт и отдельные `code/number/type/status`; Ашан: QR и PDF417 |
+| 3 | Единый тип `CodeSnapshot` рискует смешивать статический номер, кэш, server-issued и issuer-managed код | Ввести `PresentationArtifact` с происхождением, ролью, символикой и раздельной политикой валидности | Магнит, Перекрёсток, Лента, Ашан |
+| 4 | Свежесть, TTL и частота обновления могут быть реализованы общим таймером | Разделить фактическую валидность, время наблюдения, ограничение повторного получения и таймер UI | Лента: `validForSeconds` и отдельный `canFetchBonusCards`; Дикси: строка времени показа не TTL |
+| 5 | Наличие токена может ошибочно считаться готовностью карты | Разделить auth state, состояние инструмента и readiness кассового механизма | Перекрёсток: отдельное состояние QR keypair/recovery |
+| 6 | Разработка незащищённого хранения планируется раньше защиты записей | Внедрить минимальную Keystore/AEAD границу до записи реальных чувствительных данных. Локальный вертикальный срез сразу использует защищённую БД | Текущие задачи 4–5 предшествуют задаче 7 |
+| 7 | Форматы штрихкода рассматриваются как общий технический список | PDF417 и Data Matrix включить в обязательный baseline рендера и реальные испытания сканирования; поддерживать QR/EAN/UPC/Code 128 | Прямые UI/renderer callsites Ленты и Ашана |
+| 8 | Общий сканер может смешать карточные, товарные, кассовые, чековые и платёжные коды | Разделить режимы ввода и capability-driven маршрутизацию, не отправлять произвольный QR внешнему сервису | ВкусВилл: отдельные ViewModel/repository сценарии |
+| 9 | Большой универсальный adapter framework может быть создан до проверки первого контракта | Ограничиться небольшими интерфейсами чтения, сессии и checkout; усложнять после подтверждённых вертикальных срезов | Разные механизмы шести исследованных приложений, ноль работающих интеграций |
+| 10 | Матрица содержит старые оценки, основанные на статических следах | Разделить исследовательскую уверенность, доступность контракта и готовность функции. Хешировать конкретные наборы APK | Повторный аудит; Дикси и Ашан требуют уточнения прежнего текста |
+| 11 | Обязательное согласование макетов в README/DESIGN/ROADMAP противоречит более позднему плану | Удалить устаревший визуальный gate, использовать Calm Ledger как baseline и проверять реальное приложение | Более поздние решения в спецификации и implementation plan |
+| 12 | План сборки отмечен невыполненным, хотя PR #7 уже merged | Отметить build/CI foundation выполненным в его фактическом объёме. Не объявлять тестирование приложения завершённым | PR #7 и CI develop; launcher и app logic отсутствуют |
+| 13 | Первое публичное использование кошелька целиком зависит от пяти внешних контрактов | Разделить внутренние инженерные сборки, интеграционную альфу и полный публичный релиз. Возможность отдельно публиковать офлайн-версию требует продуктового решения | Внешний доступ отсутствует у всех исследованных адаптеров |
+| 14 | Дублирование архитектуры, roadmap, агентских указаний и истории одобрений | Создать однозначные публичные документы и короткий план с критериями; личные поручения и агентскую историю исключить из продуктового текста | Публичный репозиторий |
 
-1. Rotating refresh token used concurrently by multiple requests — session task asserts single-flight and atomic credential replacement. Process death after issuer rotation but before local commit cannot be made distributed-atomic; fault-inject this boundary and transition safely to recovery/reauth without blindly replaying the old token.
-2. Process death / Keystore invalidation — persistence task verifies restore or safe reauthentication without plaintext fallback.
-3. Expired or unknown dynamic-code validity while offline — snapshot task ensures stale/unknown data is never labeled current.
-4. Malformed, unrelated, oversized, or unrecognized QR input — scanner task ensures bounded parsing and no network call before confirmation.
-5. Account/session or backup archive crossing users/devices — security/archive tasks verify account-bound encryption and atomic, validated import.
+## 3. Целевые сценарии и уровни поддержки
 
----
+### 3.1. Основные сценарии
 
-## Repository map and proposed boundaries
+**S1. Ручная карта.** Пользователь сканирует или вводит данные, выбирает магазин либо создаёт собственное название, видит результат распознавания, подтверждает сохранение, затем предъявляет точный исходный код без интернета. Поддерживаются избранное, поиск, редактирование, удаление и экспорт. Наличие логотипа магазина не означает интеграцию.
 
-The repository currently has no Android app source or build configuration. Build the following structure in Phase 1:
+**S2. Подключение программы.** Пользователь выбирает только реально доступную интеграцию, знакомится с требуемыми разрешениями, проходит поддерживаемый вход и согласие, после чего Koshelek получает доступные инструменты лояльности и данные. Вход не требует профиля Koshelek. Browser/Custom Tabs для issuer-approved OAuth могут быть частью запущенного из Koshelek процесса; скрытый WebView для сбора чужих cookies не используется.
+
+**S3. Предъявление.** Открытие нужного инструмента немедленно показывает допустимый код либо понятное состояние подготовки. Сетевой запрос не должен быть обязательным для статической карты. Если актуальный issuer-код нельзя получить, UI сообщает причину и предоставляет подтверждённый резерв. Устаревший код не маскируется статическим номером.
+
+**S4. Обратное сканирование кассы.** Пользователь открывает действие магазина или поддерживаемый режим общего сканера; Koshelek распознаёт только подтверждённый формат, объясняет выбранный аккаунт и операцию, получает явное подтверждение и выполняет допустимую операцию. Неизвестный ввод не отправляется провайдеру. Неопределённый ответ сервера не трактуется как успех.
+
+**S5. Бонусы и привилегии.** Показываются реально доступные балансы, история и предложения с источником и состоянием свежести. Активирование, списание, перевод и изменение профиля — отдельные изменяющие состояние операции и не включаются автоматически в MVP. Не предоставляемые issuer данные обозначаются как недоступные, а не нулевые.
+
+**S6. Перенос.** Пользователь экспортирует выбранные локальные карты и настройки в защищённый архив и импортирует их атомарно. Авторизацию после смены устройства предпочтительно проходить заново. Сессии, одноразовые коды, привязанные к устройству ключи и данные с ограничением переноса в базовый архив не попадают.
+
+### 3.2. Уровни поддержки магазина
+
+| Уровень | Значение | Учитывается в пяти полноценных интеграциях |
+|---|---|---|
+| Manual | Локальная пользовательская карта; не подключённый аккаунт | Нет |
+| Discovered | Есть статические технические находки, но нет проверенного доступного контракта | Нет |
+| Connectable | Разрешённый вход и session lifecycle проверены, кассовый маршрут ещё не готов | Нет |
+| Partial | Некоторые реальные данные/возможности доступны, обязательный для программы кассовый сценарий не завершён | Нет |
+| Full | Вход, долговременная сессия, штатное автоматическое поддержание авторизации, согласованные данные, актуальная карта/код, основной реальный checkout, ошибки и проверки безопасности пройдены | Да |
+
+Это состояния исследования/релиза, а не пять обязательных новых экранов. Для пользователя показывать понятные реальные возможности, а не внутреннюю стадию разработки.
+
+### 3.3. Критерий полной интеграции
+
+Сохраняется требование штатного автоматического поддержания сессии. Для Full обязательны актуальная карта/код и **основной поддерживаемый пользовательский кассовый маршрут конкретной программы**:
+
+- для программ с предъявлением — актуальный допустимый код/представление, включая подходящий формат;
+- для программ с входящим QR — подтверждённый полноценный кассовый flow на разрешённой тестовой среде;
+- при наличии обоих основных маршрутов и доступе к ним — поддержать оба либо явно ограничить объём и не выдавать частичную интеграцию за полную.
+
+Автоматический lifecycle означает штатное поддержание действующей сессии без регулярного ручного повторного входа. Способ может отличаться: refresh token, поддерживаемая SDK-сессия, продление разрешённого доступа. При окончательном истечении согласия, отзыве доступа или ошибке, требующей нового входа, должна быть честная reauth. Не следует хранить пароль или пытаться обходить переавторизацию.
+
+Для каждого issuer документировать основной маршрут и реальные доступные возможности. Если основной маршрут не установлен или не проверен end-to-end, адаптер не засчитывается. Частичный доступ к данным, ручная карта, непроверенный QR или ручной повторный вход при штатном истечении сессии не удовлетворяют Full.
+
+## 4. Архитектурная модель
+
+### 4.1. Разделение объектов
+
+| Сущность | Назначение | Важные свойства |
+|---|---|---|
+| `IssuerDescriptor` | Статический каталог программ | Стабильный issuerId, display name, регион/оператор при необходимости; не хранит секретов и не обещает интеграцию |
+| `ManualCard` | Локально добавленная карта | id, optional issuerId, label, точный payload, symbology, порядок, избранное, заметка |
+| `IssuerAccount` | Подключённый аккаунт | Локальный accountId, issuerId, consent/scopes, masked label, состояние подключения |
+| `SessionRecord` | Авторизационное состояние | Account-bound encrypted credential reference, срок/renewal, версия записи, последнее состояние |
+| `LoyaltyInstrument` | Карта/иной инструмент программы | Stable issuer reference, card number при наличии, тип, active/blocked/unknown, связи с accountId |
+| `PresentationArtifact` | То, что действительно предъявляется | instrument ref, purpose, payload/renderer input, symbology, источник, наблюдение, validity, usage policy, offline eligibility |
+| `LoyaltyDataSnapshot` | Балансы, предложения, история | Отдельная freshness на конкретный набор данных; не смешивать данные разных аккаунтов |
+| `CheckoutIntent` / `CheckoutResult` | Входящий кассовый сценарий | Предмет операции, выбранный аккаунт, состояние подтверждения и проверенный результат |
+
+Для `ManualCard` не требуется фальшивый `IssuerAccount`. У аккаунта может не быть предъявляемого инструмента, если программа использует другой кассовый способ. Не хранить секреты в модели, которую UI сериализует в навигацию.
+
+### 4.2. Код и формат
+
+`PresentationArtifact` не обязан содержать номер карты и не обязан быть QR. Минимальный набор форматов первой инженерной версии: QR, Code 128, EAN-13, UPC-A, PDF417, Data Matrix. Расширение набора — по тестируемому спросу. Тип карты (`REGULAR`, `PRO`, брендированный и др.) не равен типу штрихкода.
+
+Политика кодов задаётся отдельными параметрами:
+
+- `source`: manual, provider-issued, provider-managed, verified offline — только подтверждённые варианты;
+- `validity`: unknown, explicit deadline, issuer-confirmed non-expiring, provider-managed;
+- `usage`: reusable / single-use / unknown, с отдельным состоянием consumed или uncertain;
+- `offlineEligibility`: permitted / prohibited / unknown;
+- `observedAt`: момент получения; при наличии официального server time сохраняется источник;
+- `refreshHint`: время следующего допустимого или рекомендуемого обновления, отдельно от validity;
+- `status`: current / cached-valid / stale / unavailable / blocked / unknown, вычисляемый на основе подтверждённой политики, а не наличия строки.
+
+Сохранять абсолютный подтверждённый deadline как Instant с исходной семантикой/offset; LocalDateTime без зоны не является абсолютным сроком. Набор артефактов поддерживать только по явной issuer policy и атомарно заменять связанный snapshot; проверить generation/context/account/purpose, исключить истёкший/consumed/uncertain/чужой элемент. Не переносить закрытую selection/generation логику. Не использовать `expiresAt = null` как универсальное обозначение статического кода. Не превращать неизвестный TTL в произвольные 30/60/120/300 секунд. Не сохранять и не предъявлять автоматически одноразовый либо не разрешённый офлайн артефакт.
+
+### 4.3. Состояния сессии и предъявления
+
+Сессия имеет собственный lifecycle: disconnected, connecting, active, renewal-in-progress, reauth-required, revoked, transient-error. Отдельно определяется доступность кассового маршрута: ready, preparing, offline-allowed, unavailable, provider-setup-required, blocked, unknown. Отдельно — статус полученных балансов и других данных.
+
+Токен и readiness QR не связываются одним boolean. При необходимости контракта SessionRecord различает credential realm/audience/scope; контекст выдачи артефакта (например выбранный магазин), accountId и purpose проверяются независимо. Не объединять токены sibling brands. Это важно для Перекрёстка и подобных приложений с отдельным issuer-managed состоянием предъявления. При этом Koshelek не реализует закрытые генераторы, извлечение ключей, подмену устройств или собственный аналог защищённой регистрации: интеграция использует поддерживаемый внешний контракт либо официальный компонент, если он существует и совместим с архитектурой.
+
+### 4.4. Границы кода
 
 ```text
-app/src/main/java/app/koshelek/
-  app/                 # entry point, navigation, app shell
-  design/              # M3 Expressive tokens, shared components
-  wallet/              # card list/detail/add and local card use cases
-  scanner/             # camera lifecycle, decoding, QR parsing/routing
-  issuer/              # adapter API, capabilities, typed errors, registry
-  sessions/            # session vault and lifecycle
-  snapshot/            # code/balance/benefit freshness models and persistence
-  security/            # AEAD/Keystore boundaries, redaction
-  backup/              # encrypted archive and atomic restore
-  integration/<id>/    # each separately permissioned issuer adapter
-app/src/main/res/xml/backup_rules.xml
-app/src/test/java/app/koshelek/...
-app/src/androidTest/java/app/koshelek/...
-.github/workflows/android-ci.yml
-.github/workflows/android-release.yml
+app / design
+  -> wallet feature: local cards, list, presentation
+  -> connected feature: accounts, verified issuer data
+  -> scanner: card capture / supported checkout intake
+  -> settings: security, import/export
+
+Core
+  -> CardRepository / AccountRepository / SnapshotRepository
+  -> SessionCoordinator + SessionVault
+  -> minimal IssuerAdapter registry
+  -> BarcodeRenderer / BarcodeDecoder
+  -> RecordCipher + ArchiveCodec
+
+Per-issuer adapter
+  -> only documented and approved provider/client contracts
+  -> optional checkout presentation or cashier scan capability
+  -> normalized data and typed errors
 ```
 
-Database migrations live alongside Room schema exports in `app/schemas/`. All store adapters use `issuer/<id>` package boundary and shared typed contracts. Keep UI copy/design in design resources; no UI-specific HTTP.
-
-## Phases and tasks
+Оставить один Android Gradle-модуль `app` на начальном этапе. Пакеты организовывать по пользовательским функциям и реальным границам: `app`, `design`, `wallet`, `scanner`, `issuer`, `sessions`, `snapshot`, `security`, `backup`, `integration/<id>`. Не создавать отдельные build-модули на каждый магазин без фактической необходимости. Контракты находятся в `issuer`, конкретные реализации — только в `integration/<id>`.
 
-### Phase 0 — parallel preparation before implementation
+### 4.5. Минимальные контракты интеграций
 
-Store authorization discovery is a continuing per-adapter workstream and does not block the offline app foundation. No partner message may be sent without explicit authorization. A particular adapter cannot be implemented without its own confirmed permission, client model, scopes and test path.
+Не вводить общий язык запросов, универсальный сетевой DSL или динамически загружаемые исполняемые плагины. На первом этапе достаточно следующих концептуальных границ:
 
-#### Task 1: Continue evidence-based retailer access discovery
-
-**Files:**
-- Modify: `research/integration-opportunities.md`
-- Modify: `docs/superpowers/specs/2026-12-01-koshelek-architecture-proposal.md`
-
-**Interfaces:**
-- Consumes: current 13-retailer matrix and chosen visual/release acceptance decisions.
-- Produces: a dated per-store evidence record in `research/integration-opportunities.md` separating technical feasibility, interface/onboarding, Koshelek permission, and public open-source credential/distribution fit; includes supported multi-user sign-in, scopes, token lifecycle, storage/export limits, test path and cashier QR semantics.
-
-- [ ] Continue APK/official-document/vendor research for all 13 retailers; clearly label confirmed, inferred and unanswered findings.
-- [ ] Record access, permission, public-client credentials, scopes, refresh/revoke and test-environment evidence separately per store. Never infer permission from APK calls or a vendor case study.
-- [ ] Do not embed a shared secret or bypass device binding, signatures, integrity, rate limits, CAPTCHA or consent.
-- [ ] Run this discovery in parallel with local app foundation; block only the adapter whose access path remains unconfirmed.
+| Граница | Обязанность |
+|---|---|
+| Account connection | Начать и завершить согласованный flow входа/consent, восстановить/закрыть состояние |
+| Session maintenance | Поддерживать авторизацию штатным способом; сообщать о reauth, revoke, временных ошибках |
+| Loyalty read | Получать инструменты, допустимые артефакты и данные по разрешённым scopes |
+| Presentation capability | При необходимости подготовить актуальный артефакт через официальный поддерживаемый механизм |
+| Cashier intake capability | Распознать поддерживаемый вход, объяснить действие и выполнить только подтверждённую операцию |
 
-### Phase 1 — foundation and design system (independent of retailer access)
+Использовать типизированные результаты: network unavailable, cancellation, rate-limited, unsupported, stale, blocked, consent required, auth revoked, provider error, outcome uncertain. Не предписывать всем issuer одинаковый набор методов или фальшивый no-op для неподдерживаемой функции. Перед началом реализации первого адаптера проверить эти границы на реальном разрешённом контракте и упростить их, если это возможно.
 
-#### Task 2: Establish Android build and CI baseline
+### 4.6. Хранение и безопасность
 
-**Files:**
-- Create: `settings.gradle.kts`, root `build.gradle.kts`, `gradle/libs.versions.toml`, `gradle/wrapper/gradle-wrapper.properties`
-- Create: `app/build.gradle.kts`, `app/src/main/AndroidManifest.xml`
-- Create: `.github/workflows/android-ci.yml`
-
-**Interfaces:**
-- Consumes: `minSdk 29`, `compileSdk/targetSdk 36`, GitHub Releases first/RuStore later, stable dependency pins, and repository signing policy.
-- Produces: reproducible debug build and CI jobs `:app:assembleDebug`, `:app:lintDebug`, `:app:testDebugUnitTest`.
+Room/SQLite, локальная metadata и encrypted records. Проектировать schema и `RecordCipher` совместно. Чувствительный payload карты, коды и сессионные данные не проходят через временные plaintext-таблицы в рабочих сборках. Поиск по пользовательским именам и безопасным метаданным отделён от чувствительных данных; не создавать индекс открытых номеров или кодов по умолчанию.
 
-- [ ] Add Gradle wrapper with pinned Gradle/JDK/AGP versions selected for the stable Compose release.
-- [ ] Add minimal single-module Android app configured for Compose and explicit INTERNET/camera permissions; camera remains runtime request-on-use. The launchable Compose shell and no-GMS emulator checks belong to Task 3.
-- [ ] PR CI runs reproducible debug build, lint, unit tests, dependency/license checks and secret scanning. Add AOSP/no-GMS emulator checks at API 29 and API 36 with the first launchable app shell in Task 3; never require Play Services. Adapter contract suites run with deterministic fixtures; no production accounts or credentials in CI.
-- [ ] Verify `./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest` exits 0 on clean checkout. Release workflow is a separate protected-tag job: sign APK using protected CI secrets, emit SHA-256, SBOM/license inventory and provenance, and publish GitHub Release only. Keep RuStore for a later workflow with distinct credentials.
-- [ ] Commit `build: establish Android app and CI baseline` with Codex coauthor trailer.
-
-#### Task 3: Implement approved visual shell and core navigation
+Android Keystore защищает пер-инсталляционный ключ обёртки. AEAD AES-GCM с provider-generated свежим IV, версионированным envelope и associated data, связывающей issuer/account/record/schema. Нет plaintext fallback, нет безусловного удаления БД при временном сбое Keystore, нет создания нового ключа поверх существующего ciphertext без явной процедуры восстановления. При окончательной потере ключа — понятный reauth/import, локальные пользовательские данные не удалять без подтверждения.
 
-**Files:**
-- Modify: `app/src/main/java/app/koshelek/app/MainActivity.kt`
-- Create: `app/src/main/java/app/koshelek/app/AppNavHost.kt`
-- Create: `app/src/main/java/app/koshelek/design/KoshelekTheme.kt`
-- Create: `app/src/main/java/app/koshelek/design/ColorTokens.kt`
-- Create: `app/src/main/java/app/koshelek/design/WalletComponents.kt`
-- Create: `app/src/test/java/app/koshelek/design/ThemeContractTest.kt`
-
-**Interfaces:**
-- Consumes: Calm Ledger concept board/navigation and Task 2 app target.
-- Produces: `KoshelekTheme(darkTheme, dynamicColor, content)` and shell routes `Cards`, `AddCard`, `CardDetail(cardId)`, `StoreConnection(issuerId)`, `Settings`.
-
-- [ ] Add theme contract tests for light/dark palettes, semantic freshness roles, and minimum 48dp interactive targets.
-- [ ] Implement shell against the approved concept; avoid fake integration controls or fabricated sample retailer data in release UI.
-- [ ] Implement optional app lock with BiometricPrompt/device-credential fallback; gate private foreground UI after configured idle/background interval without gating background refresh. Test timeout, process restart, cancellation and credential fallback.
-- [ ] Add AOSP/no-GMS launch smoke checks on API 29 and API 36; verify the app opens with no Google Play services installed.
-- [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` and render at font scale 1.0/1.3, TalkBack, reduced motion, light/dark.
-- [ ] Commit `feat(ui): add approved wallet shell` with Codex coauthor trailer.
-
-### Phase 2 — offline wallet and scanner
-
-#### Task 4: Add exact local card persistence
-
-**Files:**
-- Create: `app/src/main/java/app/koshelek/wallet/data/WalletDatabase.kt`
-- Create: `app/src/main/java/app/koshelek/wallet/data/LoyaltyCardEntity.kt`
-- Create: `app/src/main/java/app/koshelek/wallet/data/RoomCardRepository.kt`
-- Create: `app/src/main/java/app/koshelek/wallet/domain/LoyaltyCard.kt`
-- Create: `app/src/main/java/app/koshelek/wallet/domain/CardRepository.kt`
-- Create: `app/src/test/java/app/koshelek/wallet/RoomCardRepositoryTest.kt`
-
-**Interfaces:**
-- Produces: `CardRepository.upsert(card)`, `observeCards(query, favoriteOnly)`, `getCard(id)`, `delete(id)`. Card payload is preserved byte-for-byte/string-for-string with symbology metadata.
-
-- [ ] Write tests for leading zeroes, case-sensitive content, duplicate barcode values, query/favorite/archive ordering, and migration from the initial schema.
-- [ ] Implement Room repository and export schema to `app/schemas/`.
-- [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` and a migration test from each released schema.
-- [ ] Commit `feat(wallet): persist offline loyalty cards` with Codex coauthor trailer.
-
-#### Task 5: Build add-card and code-display flows
-
-**Files:**
-- Create: `app/src/main/java/app/koshelek/wallet/ui/CardListScreen.kt`
-- Create: `app/src/main/java/app/koshelek/wallet/ui/AddCardScreen.kt`
-- Create: `app/src/main/java/app/koshelek/wallet/ui/CardDetailScreen.kt`
-- Create: `app/src/main/java/app/koshelek/wallet/ui/BarcodeRenderer.kt`
-- Create: `app/src/test/java/app/koshelek/wallet/BarcodeRendererTest.kt`
-- Create: `app/src/androidTest/java/app/koshelek/wallet/CheckoutDisplayTest.kt`
-
-**Interfaces:**
-- Consumes: `CardRepository`.
-- Produces: manual entry, scan-result review, edit/search/favorite, and fullscreen rendering via `BarcodeRenderer.render(payload, symbology, width, height): Bitmap?`.
-
-- [ ] Test representative UPC-A, EAN-13, Code 128, QR, PDF417 and invalid values; assert exact decoded payload when re-decoded.
-- [ ] Implement manual add/edit and stable fixed code frame. Mask number until user requests reveal. Apply `FLAG_SECURE` to dynamic-code display (screenshots/non-secure displays), hide sensitive Recents preview, and verify those states. Increase brightness only while display screen is resumed and restore original value on every exit path.
-- [ ] Verify offline behavior with network disabled and screen rotation/process recreation; verify printed/screen scanner readability on real checkout equipment before release.
-- [ ] Commit `feat(wallet): add and present static cards` with Codex coauthor trailer.
-
-#### Task 6: Add offline camera scanning
-
-**Files:**
-- Create: `app/src/main/java/app/koshelek/scanner/CameraScanner.kt`
-- Create: `app/src/main/java/app/koshelek/scanner/BarcodeDecoder.kt`
-- Create: `app/src/main/java/app/koshelek/scanner/ScannedPayload.kt`
-- Create: `app/src/test/java/app/koshelek/scanner/ScanInputValidationTest.kt`
-- Create: `app/src/androidTest/java/app/koshelek/scanner/CameraScannerTest.kt`
-
-**Interfaces:**
-- Produces: `BarcodeDecoder.decode(frame): List<ScannedPayload>` and bounded `ScanInputValidator.validate(payload): ValidationResult`.
-
-- [ ] Benchmark ZXing JVM and bundled ML Kit against the same QR/1D/PDF417/Data Matrix device matrix; choose the smallest offline scanner meeting usability criteria, with no GMS dependency.
-- [ ] Test denied/revoked camera permission, malformed and oversized values, duplicate frames, and cancellation; denial preserves manual-entry route.
-- [ ] Implement CameraX lifecycle with one accepted result and handoff to user review before saving.
-- [ ] Verify `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest :app:lintDebug` on supported physical devices.
-- [ ] Commit `feat(scanner): scan cards offline with CameraX` with Codex coauthor trailer.
-
-### Phase 3 — encryption and session lifecycle
-
-#### Task 7: Add Keystore-backed sensitive-record encryption
-
-**Files:**
-- Create: `app/src/main/java/app/koshelek/security/KeyProvider.kt`
-- Create: `app/src/main/java/app/koshelek/security/RecordCipher.kt`
-- Create: `app/src/test/java/app/koshelek/security/RecordCipherTest.kt`
-- Modify: `app/src/main/AndroidManifest.xml`
-- Create: `app/src/main/res/xml/backup_rules.xml` (Android 12+ extraction rules)
-- Create: `app/src/main/res/xml/backup_legacy_rules.xml` (Android 11 and older)
-
-**Interfaces:**
-- Produces: `RecordCipher.encrypt(plaintext, associatedData): Ciphertext` and `decrypt(ciphertext, associatedData): Plaintext`; AEAD with unique nonce; platform implementation uses Keystore-wrapped data key and maintained crypto dependency if selected.
-
-- [ ] Use versioned AES/GCM/NoPadding envelope with 128-bit tag and provider-generated fresh IV stored beside ciphertext; test IV presence/length, reject caller-supplied IV on encrypt, smoke-check distinct IVs across encryptions, reject malformed/truncated IV or tag, wrong associated data, ciphertext bit flip, alias invalidation, key unavailable, and secret redaction. Nonce uniqueness is enforced by the provider-generated random-IV path, not inferred from a local reuse detector.
-- [ ] Wire both `android:dataExtractionRules` and `android:fullBackupContent`; explicitly exclude app data from cloud backup and device-to-device transfer on Android 12+, and from legacy backup on Android 11 and older.
-- [ ] Store a versioned wrapped data key under a per-install Keystore wrapping alias. If ciphertext exists but alias is missing/invalid, never recreate the key silently; distinguish transient Keystore unavailability from irrecoverable key loss/corruption and never fall back to plaintext.
-- [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` and inspect both backup-rule formats; check behavior across API 29–30 and 31+ (including cloud backup and device transfer).
-- [ ] Commit `feat(security): protect local sensitive records` with Codex coauthor trailer.
-
-#### Task 8: Persist isolated accounts and recoverable sessions
-
-**Files:**
-- Create: `app/src/main/java/app/koshelek/issuer/IssuerAdapter.kt`
-- Create: `app/src/main/java/app/koshelek/issuer/IssuerCapabilities.kt`
-- Create: `app/src/main/java/app/koshelek/issuer/IssuerError.kt`
-- Create: `app/src/main/java/app/koshelek/sessions/SessionVault.kt`
-- Create: `app/src/main/java/app/koshelek/sessions/SessionCoordinator.kt`
-- Create: `app/src/main/java/app/koshelek/sessions/SessionEntity.kt`
-- Create: `app/src/test/java/app/koshelek/sessions/SessionCoordinatorTest.kt`
-
-**Interfaces:**
-- `IssuerAdapter`: `capabilities`, `connect(context)`, `refresh(session)`, `fetchCards(session)`, `fetchCode(session, cardId)`, `fetchLoyaltySnapshot(session)`, `scanCashierQr(session, request)`, `logout(session)`; unsupported operation returns typed `UnsupportedCapability` and is not exposed by UI.
-- `SessionVault`: `load(issuerId, accountId)`, `saveAtomically(session)`, `delete(issuerId, accountId)`.
-- `SessionCoordinator`: `withValidSession(issuerId, accountId, operation)` serializes refresh and retries only safe reads once.
-
-- [ ] Test concurrent refresh, rotated refresh token persisted before success, process death between remote rotation and local commit, 401 once for idempotent read, no retry for mutation, invalid_grant→reauth-required, process restart, reinstall/restore and key invalidation/unavailability states, and same-issuer two-account isolation.
-- [ ] Implement Room metadata plus encrypted credentials and account-bound associated data.
-- [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` and instrumented Keystore tests on Android API floor/current.
-- [ ] Commit `feat(sessions): persist and refresh isolated issuer sessions` with Codex coauthor trailer.
-
-### Phase 4 — first real retailer adapter and alpha
-
-#### Task 9: Implement the approved issuer login and capabilities
-
-**Files:**
-- Create: `app/src/main/java/app/koshelek/integration/<issuer>/IssuerAuth.kt`
-- Create: `app/src/main/java/app/koshelek/integration/<issuer>/<Issuer>Adapter.kt`
-- Create: `app/src/main/java/app/koshelek/integration/<issuer>/<Issuer>Api.kt`
-- Create: `app/src/test/java/app/koshelek/integration/<issuer>/<Issuer>AdapterContractTest.kt`
-- Create: `app/src/androidTest/java/app/koshelek/integration/<issuer>/<Issuer>AuthTest.kt`
-
-**Interfaces:**
-- Consumes: Task 8 typed interfaces and Task 1 approved auth/endpoint/sandbox.
-- Produces: one adapter whose `IssuerCapabilities` exactly match the permission record; it must support the approved automatic renew/refresh lifecycle to count toward the five-store release goal. Each operation has typed response/error, per-field freshness and minimal requested scopes.
-
-- [ ] Write adapter contract tests for login/consent cancellation, card fetch, code freshness/expiry, balance freshness, 429/5xx/network, token expiry/rotation, revoke and server schema change.
-- [ ] Implement only those calls and data fields in approved contract; never derive payload or signature from the store APK.
-- [ ] Verify tests against deterministic mock fixtures plus issuer-approved sandbox/test identity; no production user account in CI.
-- [ ] Commit `feat(integration): connect <issuer> loyalty account` with Codex coauthor trailer.
-
-#### Task 10: Add truthful integrated-store screens and sync behavior
-
-**Files:**
-- Create: `app/src/main/java/app/koshelek/issuer/AdapterRegistry.kt`
-- Create: `app/src/main/java/app/koshelek/integration/ui/StoreConnectionScreen.kt`
-- Create: `app/src/main/java/app/koshelek/integration/ui/AccountStatus.kt`
-- Create: `app/src/main/java/app/koshelek/snapshot/SnapshotRepository.kt`
-- Create: `app/src/main/java/app/koshelek/snapshot/FreshnessState.kt`
-- Create: `app/src/main/java/app/koshelek/snapshot/SyncWorker.kt`
-- Create: `app/src/test/java/app/koshelek/snapshot/FreshnessStateTest.kt`
-
-**Interfaces:**
-- `FreshnessState` variants: `Current(expiresAt?)`, `Unknown`, `Stale(lastUpdated)`, `Expired`, `OfflineIneligible`, `Refreshing`, `Failed(retryable)`.
-- `AdapterRegistry.availableCapabilities(issuerId)` returns shipped capabilities only.
-
-- [ ] Test code expiry boundary, clock changes, server timestamp handling, unknown expiry, network loss and user-visible retry; polling interval cannot produce `Current`.
-- [ ] Implement capability-driven UI, account session state, foreground refresh for short-lived code, WorkManager only for deferrable sync.
-- [ ] Verify no unsupported action is present in UI and fresh/stale states are announced accessibly.
-- [ ] Commit `feat(integration): show verified account and code status` with Codex coauthor trailer.
-
-### Phase 5 — inbound cashier QR (only if approved adapter supports it)
-
-#### Task 11: Safely route cashier QR from store card and general scanner
-
-**Files:**
-- Create: `app/src/main/java/app/koshelek/scanner/CashierQrParser.kt`
-- Create: `app/src/main/java/app/koshelek/scanner/CashierQrRouter.kt`
-- Create: `app/src/main/java/app/koshelek/scanner/ui/CashierQrConfirmSheet.kt`
-- Create: `app/src/test/java/app/koshelek/scanner/CashierQrParserTest.kt`
-- Create: `app/src/androidTest/java/app/koshelek/scanner/CashierQrConfirmationTest.kt`
-
-**Interfaces:**
-- `CashierQrParser.parse(bytes): ParsedCashierQr?` uses bounded input and only issuer-approved formats.
-- `CashierQrRouter.route(parsed): CandidateRoute` selects issuer/action only; it performs no network request until `confirm()`.
-
-- [ ] Test unsupported scheme, malformed/oversized payload, wrong issuer, duplicate QR, timeout/unknown result, user cancellation, and assert no HTTP before confirmation.
-- [ ] Add card-context entry only for the supported issuer; expose global scanner only when at least one route exists.
-- [ ] Send at most one confirmed mutation. Show issuer result semantics accurately; don't claim order/payment completion absent explicit result.
-- [ ] Verify on approved cashier test system and store integration contract before release.
-- [ ] Commit `feat(scanner): scan supported cashier QR with confirmation` with Codex coauthor trailer.
-
-### Phase 6 — portability, security and additional adapters
-
-#### Task 12: Add optional encrypted export/import
-
-**Files:**
-- Create: `app/src/main/java/app/koshelek/backup/ArchiveFormat.kt`
-- Create: `app/src/main/java/app/koshelek/backup/ArchiveCrypto.kt`
-- Create: `app/src/main/java/app/koshelek/backup/ArchiveImporter.kt`
-- Create: `app/src/test/java/app/koshelek/backup/ArchiveCryptoTest.kt`
-- Create: `app/src/test/java/app/koshelek/backup/ArchiveImporterTest.kt`
-
-**Interfaces:**
-- `ArchiveExporter.export(options, passphrase): ByteArray`; `ArchiveImporter.preview(archive, passphrase): ImportPreview`; `commit(preview): ImportResult` uses one DB transaction.
-
-- [ ] Freeze versioned archive schema and KDF/library parameters in security review before writing implementation.
-- [ ] Test wrong password, damaged/truncated archive, oversized archive, unsupported version, malicious KDF parameters, key/token opt-in filtering, duplicate card conflict and rollback with no partial writes.
-- [ ] Implement encrypted default archive without sessions; session export is separate opt-in only after issuer permission.
-- [ ] Verify `./gradlew :app:testDebugUnitTest :app:lintDebug` plus import/export on API floor/current.
-- [ ] Commit `feat(backup): add encrypted wallet archive` with Codex coauthor trailer.
-
-#### Task 13: Integrate stores until five meet the release contract
-
-**Files:**
-- Create per integration: `app/src/main/java/app/koshelek/integration/<issuer>/...`
-- Create per integration: `app/src/test/java/app/koshelek/integration/<issuer>/<Issuer>AdapterContractTest.kt`
-- Modify: `research/integration-opportunities.md`
-
-**Interfaces:**
-- Each adapter implements the Task 8 `IssuerAdapter` contract and exposes only its own verified `IssuerCapabilities`.
-
-- [ ] Select the next store by confirmed access, multi-user credentials, automatic refresh lifecycle, sandbox, available loyalty data, cashier verification and support risk; record rationale. Repeat until five adapters meet the release contract; an adapter without automatic refresh does not count.
-- [ ] Repeat Task 9–10 contract, session, freshness, privacy, and user-flow gates for one store per PR.
-- [ ] Add reverse cashier QR only after the issuer gives an approved test flow; store-level capability never inherits from brand sibling.
-- [ ] Commit each adapter separately as `feat(integration): add <issuer>` with Codex coauthor trailer.
-
-### Phase 7 — release readiness and GitHub CI/CD
-
-#### Task 14: Complete security, UX, device and release verification
-
-**Files:**
-- Create: `app/src/androidTest/java/app/koshelek/release/OfflineWalletAcceptanceTest.kt`
-- Create: `app/src/androidTest/java/app/koshelek/release/SessionRecoveryAcceptanceTest.kt`
-- Create: `docs/release/security-review.md`
-- Create: `.github/workflows/android-release.yml`
-- Modify: `.github/workflows/android-ci.yml`
-
-**Interfaces:**
-- Release workflow consumes a protected release tag and CI-managed signing secret; emits a signed artifact and checksums, publishes GitHub Release only through approved release flow.
-
-- [ ] Verify offline manual cards, each real adapter, process death, token expiry/revoke, accessibility/font scale, low-memory/background recovery, scanner symbologies and target retail checkout device.
-- [ ] Review TLS system trust/hostname verification, no cleartext/trust-all override, scopes/minimal collection, backup exclusion, log/crash/diagnostic/WorkManager/Intent redaction, notification privacy, dynamic-code screenshot policy, dependency licenses/SBOM, Keystore invalidation and archive threat model.
-- [ ] Require PR checks `assembleDebug`, `lintDebug`, `testDebugUnitTest`, connected tests where configured, adapter contract suites and dependency/security checks before merge.
-- [ ] Create `release/*` from `develop`, review release PR, tag only after approved CI; CI builds/signs/publishes. No manual APK distribution that skips project CI.
-- [ ] Commit `ci: add verified Android release workflow` with Codex coauthor trailer.
-
-## Release acceptance
-
-An integration alpha is ready when one authorized multi-user issuer integration works end to end. The first full public release requires at least five retailer integrations, each with in-app authorization, durable session recovery, automatic token refresh/renew through the issuer-supported lifecycle, a current loyalty card/code and all loyalty data available under the approved issuer scopes. It also requires: (1) static cards remain fully offline; (2) sessions survive process restart and refresh safely; (3) visible capabilities match issuer contracts; (4) code expiry and offline eligibility are truthful; (5) cashier QR, if advertised, is confirmed end to end before checkout action; (6) backup, privacy, security, and accessibility review passes; and (7) PR/tag pipelines produce the reviewed release artifact. If partner onboarding blocks this criterion, continue research/negotiation and internal technical work without declaring the app’s integration goal complete or shipping a placeholder.
-
-## Execution note
-
-Continue the local app foundation on short-lived `feature/*` branches and deliver through reviewed PRs; no changes directly to protected branches. Retailer access discovery runs alongside foundation; only a specific adapter depends on its own permission record. Ship first through CI-produced GitHub Releases, then add RuStore as a later channel. Each task is a separate reviewable PR/commit slice, and application tests run during implementation. The user has requested autonomous delivery, so do not stop for another approval of the already chosen design direction or ordinary technical decisions.
+Backup exclusion с правилами для API 29–30 и API 31+ (cloud и transfer), а не только `allowBackup=false`. Отдельное защищённое логирование без payload, токенов, cookies, URL query, Authorization/Cookie headers и личных данных. BiometricPrompt/device credential — опциональный foreground UI gate, не способ сделать background refresh зависимым от разблокировки приложения. Динамические чувствительные коды скрывать из screenshots/Recents/non-secure displays; политика для ручных карт может быть отдельной настройкой.
+
+Single-flight по issuer/account; ротация credentials атомарно сохраняется локально до объявления успеха. Учитывать невозможность общей атомарности между сервером и устройством: при потере процесса между server rotation и local commit не повторять старый токен вслепую. Ошибка auth может вызвать один поддерживаемый refresh/retry для безопасного идемпотентного чтения; checkout mutation не повторять автоматически. Rate limits соблюдаются. TLS с системной проверкой, без trust-all, cleartext и обхода защит. Согласованные HTTPS origins, проверка redirects и запрет передачи токенов/данных другому origin; URL из remote config, произвольного QR или UI не является доверенным контрактом.
+
+### 4.7. Таймеры и обновления
+
+При открытии карты использовать безопасный локальный путь и при необходимости выполнять обновление в foreground с отменой при уходе с экрана. WorkManager использовать только для допускающей отложенное выполнение синхронизации данных, а не как гарантию секундного обновления QR. Не делать фоновый polling всех магазинов.
+
+Хранить подтверждённое время сервера/источник и момент наблюдения, проверять изменения wall clock, восстановление после процесса/перезагрузки и неизвестное состояние. Проверять абсолютный срок при изменении timezone/DST; частота polling/таймер UI не продлевают validity. Для локального countdown можно использовать монотонный источник времени при известных предпосылках, но не восстанавливать TTL из старого elapsed time после перезагрузки. При невозможности надёжно оценить срок — unknown/reauth/refresh, а не ложный Current.
+
+## 5. Интерфейс и сканирование
+
+Сохранить Calm Ledger как исходную визуальную систему, не привязывая продукт к пиксельно идентичным HTML-макетам. Основной сценарий — быстрое использование у кассы.
+
+| Экран | Изменение |
+|---|---|
+| Главная | Быстрые карточки, избранное, поиск; ручные и подключённые карты различимы. Не показывать unsupported магазины как подключаемые |
+| Добавление | Ручной ввод/камера доступны всегда; подключение магазина показывается только если реально поддерживается |
+| Карта / аккаунт | Код и кассовое действие имеют приоритет; поддержка нескольких инструментов/представлений без навязчивого переключения; отдельно бонусы и свежесть |
+| Предъявление | Неизменная рамка, контраст и quiet zone; для длинного PDF417 — проверяемая ориентация; яркость повышается только на экране кода и восстанавливается на выходе |
+| Сканирование | Явный контекст «добавить карту» или «сканировать кассу»; распознавание товара, чека, платежа не запускается автоматически |
+| Ошибки | Нет сети, неизвестная валидность, блокировка, истечение согласия, временная ошибка, необходимость повторного входа — разные состояния |
+| Настройки | Управление аккаунтами, приватностью и архивами; не показывать недоступные настройки |
+
+CameraX остаётся базой камеры. Сравнить ZXing JVM и bundled ML Kit по реальному устройству без GMS, размеру, скорости и качеству распознавания. Для рендера — ZXing Core как исходный кандидат. Точная символика, payload, ведущие нули, кодировка, контрольные цифры и допустимые параметры не должны изменяться молча. При ошибке валидации показывать результат и запрашивать исправление, а не генерировать другой код.
+
+Проверки читаемости на кассовом оборудовании важнее визуальной декоративности. Для PDF417 и Data Matrix проверить размеры/плотность, поворот, quiet zone, контраст, разные дисплеи и сканирование с экрана. Не считать успешный decode собственной библиотекой доказательством приёма реальным POS. Кассовый QR до подтверждения не вызывает сеть; один успешный scan event не должен дублироваться из-за нескольких кадров камеры.
+
+## 6. Программа исследования магазинов
+
+### 6.1. Карточка доказательств каждого issuer
+
+В существующем `research/<issuer>/README.md` поддерживать один структурированный раздел:
+
+| Поле | Содержание |
+|---|---|
+| Identity | Package, версия, versionCode, split/hash, дата источника, регион/оператор |
+| Technical evidence | M/C/R/H/U для авторизации, сессии, инструментов, кодов, cashier и data |
+| External contract | Разрешённый интерфейс, версия/документация, доступные scope и режимы |
+| Public-client fit | Отсутствие встроенного shared confidential secret, совместимость с no-backend/native app |
+| Account/session | Согласие, сроки, renewal/revoke, восстановление, multi-user isolation |
+| Checkout | Основной пользовательский маршрут, выдаваемые форматы и семантика результата |
+| Freshness/offline | Подтверждённый validity, single-use, fetch limits, офлайн-приём и cache policy |
+| Data/retention | Какие поля доступны, правила хранения, удаления, экспорта и распространения |
+| Testing | Допустимая тестовая учётная запись/песочница/касса, contract fixtures |
+| Release gate | Готовность каждой capability, подтверждённые ограничения, дата следующей проверки |
+
+Наличие закрытого client callsite не означает доступность интерфейса. Не использовать добытые из APK общие секреты, идентификаторы защищённых клиентов, закрытые механизмы подписи и обходы защит. Документировать доказательства без секретов, сырого кода и персональных данных.
+
+### 6.2. Предлагаемые направления discovery
+
+| Программа | Что проверять прежде всего | Состояние после исследования |
+|---|---|---|
+| ВкусВилл | Применимость зарегистрированного внешнего сервиса к нативному open-source клиенту; основной checkout, доступность cashier QR и renewal | Наиболее конкретное направление по прежней матрице; полный контракт U |
+| Лента | Доступ списка инструментов, разрешённая выдача кода, типы/форматы, семантика validForSeconds, expiry/renewal | Сильные клиентские доказательства модели и двух форматов; доступ U |
+| Улыбка радуги | Внешний клиентский flow, карта и серверный barcode, сессия/кэш | Повторно подтверждены BFF/SSO refresh branch, раздельные записи номера/кода; TTL и допуск U |
+| Магнит | Магнит ID native onboarding, loyalty scopes, согласованный issuer-managed способ предъявления | Сложный локальный механизм; не переносить закрытый генератор |
+| Перекрёсток | X5 ID onboarding и разрешённые card/QR scopes; отделить protected QR readiness от auth | Подтверждены отдельные клиентские подсистемы; внешний доступ U |
+| Пятёрочка | Собственный контракт программы и формат выдачи, независимо от Перекрёстка | Подтверждён remote-config URL provider и список карт; общие X5 классы не доказывают совместимость; допуск U |
+| Ашан | Consumer-client возможности issuer/Loymax; чтение данных, QR и PDF417, renewal | Подтверждён клиентский IL flow; внешний доступ U |
+| ВинЛаб | Допустимость consumer-клиента через issuer/vendor, code expiry и store context | Подтверждены store context, server expiry/offset parsing, отдельный history service; допуск U |
+| Бристоль | Vendor/issuer onboarding, механизм карточного списка и renewal | Повторно подтверждены AOT markers/BL; batch/cache/selection semantics остаются частично R/U |
+| Магнолия | Допустимость native flow, серверный QR и правила обновления | Подтверждены server payload → SVG, 120s polling, auth/loyalty state; TTL/допуск U |
+| SPAR | Конкретный региональный оператор, разрешённые auth и QR policy | Подтверждены QR read/status, auth callsites, qr_statuses; регион и семантика U |
+| Дикси | Дальнейшая проверка AOT связей с UI и отдельный loyalty contract | Строки и BL-ребра подтверждены, полный flow U |
+| Красное & Белое | Различие promo QR и основной карты, официальный потребительский интерфейс | Подтверждена promo-модель и её временное обновление, основной checkout U |
+
+Этот порядок — предложение для получения доказательств, не обещание интеграций или жёсткий рейтинг технической сложности. Приоритет меняется по фактически доступному контракту. Внешние обращения, регистрация клиентов и переговоры не выполняются автоматически без разрешения владельца проекта. Ни одна запись не считается ready на основании одной лишь технической возможности в официальном приложении.
+
+### 6.3. Gate готовности к production implementation
+
+Адаптер допускается к разработке реального сетевого слоя только после подтверждения:
+
+- допустимого multi-user/public-client пути, не требующего секрета, вшитого в APK, или собственного backend;
+- поддерживаемого lifecycle сессии и допустимых scope;
+- основного пользовательского checkout и разрешённых данных;
+- условия обработки и хранения кода, кеша, срока/одноразовости;
+- воспроизводимого тестового контракта, допустимой среды и понятной политики ошибок;
+- возможности публичного распространения реализации.
+
+При отсутствии этих условий продолжаются независимая разработка ядра и исследование, а не имитация готовой интеграции. Не создавать приложение с фиктивными подключаемыми 13 магазинами.
+
+## 7. Новый последовательный план реализации
+
+Вместо большого framework-first цикла — короткие вертикальные срезы. Access discovery идёт параллельно с офлайн-ядром. Порядок ниже принят как рабочий; исходное требование на одну альфу, пять full и 13 целевых программ сохранено.
+
+| Этап | Результат | Зависимости и критерий завершения |
+|---|---|---|
+| P0. Синхронизация проекта | Актуальные документы, инвентарь, критерии, исправленная матрица | Сопоставлены `main`/`develop`, PR #7, реальный код; обновлены release gates; выбор лицензии отмечен открытым |
+| P1. Запускаемое Android-приложение | MainActivity, навигация, тема, настоящий пустой wallet, минимальные настройки | Существующая сборка; запуск на AOSP API 29/36, без GMS; не показывать фиктивные данные |
+| P2. Защищённый локальный вертикальный срез | Создать/сохранить/найти/открыть/изменить/удалить ручную карту | Room + RecordCipher и backup rules одновременно; процесс restart, no-network, ошибки ключа, exact payload |
+| P3. Кассовое предъявление и камера | Реальный рендер QR/1D/PDF417/Data Matrix, CameraX scanner, review | Round-trip, контроль формата/ориентации, permission denied, no-GMS и тесты реальных устройств |
+| P4. Локальная переносимость и базовая защита UI | Архив без сессий, atomic import, опциональный app lock | Утверждён формат и KDF, malformed/password/tamper/size tests; недоступность issuer не препятствует этой работе |
+| P5. Первый разрешённый интеграционный срез | Рабочий login, durable session, renewal, реальные данные и основной checkout | Один магазин прошёл DoR; минимальный adapter contract уточнён по нему; реальные тесты, никакого mock в release UI |
+| P6. Отдельные checkout capabilities | Если доступны — входящий кассовый QR и/или несколько способов предъявления | Подтверждён семантический контракт; явное подтверждение, safe handling uncertain result, разрешённый кассовый тест |
+| P7. Интеграционная альфа и стабилизация | Одна полная интеграция, устойчивый локальный кошелёк | End-to-end gate; оценка readiness, отказов, UX, защиты данных; при необходимости локальные debug/internal сборки |
+| P8. Расширение до пяти | Повторяемый процесс добавления магазинов | По одному реальному адаптеру с отдельными проверками; пять full по утверждённому критерию |
+| P9. Полноценный релиз | Подписанный проверенный APK, release notes, checksum/SBOM | Security/privacy/device/accessibility/checkout review; protected CI release |
+| P10. Расширение до 13 | Остальные поддерживаемые программы, сопровождение контрактов | Независимые capability gates, регрессионные тесты, мониторинг совместимости версий по мере необходимости; RuStore отдельным этапом |
+
+### P0. Порядок изменений документов
+
+1. Зафиксировать canonical requirements и удалить конфликтующее состояние approval; обновить статус существующего build foundation. Уточнить границы первых этапов без скрытого изменения release criteria.
+2. Добавить оба повторных APK-аудита и реестры хешей, обновить все 13 карточек и матрицу. Сохранять уровни доказательств, не выводить рабочий API из статического кода.
+3. Обновить архитектурную спецификацию: новая модель instruments/artifacts, freshness, account/readiness, checkout capabilities, раннее шифрование.
+4. Свести roadmap к P0–P10, а execution plan — к проверяемым вертикальным задачам; устранить фиксированные заранее имена десятков файлов, не обусловленные интерфейсами.
+5. Удалить из публичных продуктовых документов ссылки на личные поручения, локальные окружения, индивидуальные токены/идентификаторы и повторяющиеся агентские истории. Не удалять Git history автоматически. Добавить выбранную владельцем лицензию и правила зависимости/вкладов; публичный репозиторий без LICENSE не следует автоматически называть лицензированным open-source проектом.
+
+### P1–P4. Минимальная полезная база
+
+P1 должен завершаться реально запускаемым приложением, не скриншотом. P2 — реальной ручной картой, которую можно предъявить после закрытия и запуска приложения в airplane mode. P3 — сканированием и рендером требуемых символик. P4 — переносом локальной карты между двумя чистыми установками с правильным восстановлением или полной отменой невалидного импорта.
+
+Перенос пользовательских карт реализуется независимо от первой интеграции, поскольку эта независимая функция полезна при длительном ожидании issuer-доступа. Однако это не должно задерживать P5, если первый разрешённый контракт появился раньше. Минимальную vault/session логику реализовать непосредственно при P5, расширяя раннюю security boundary, а не проектировать заранее полный универсальный менеджер неизвестных OAuth/OTP протоколов.
+
+### P5–P8. Интеграции
+
+Выбрать первую программу по подтверждённому доступу, а не по тому, где APK выглядит проще. Реализовать узкий контракт: login → protected session → read data → основной checkout → revoke/reauth/error states. Тестовые fixtures детерминированы и не содержат реальных данных. CI не использует производственные аккаунты. Проверка на допустимой тестовой среде фиксируется отдельно.
+
+Уточнения второй партии: при реальной необходимости поддержать выдачу набора артефактов с атомарным сохранением, проверкой account/context/purpose, отдельных issuer-authorized status action и resource credential audiences. Не делать скрытых status mutations и не считать promo, товарный QR, чек или платёж основным checkout. Тестировать смену магазина, часового пояса, аккаунта, частичное обновление и недоступность отдельных scopes.
+
+После первого полного адаптера сравнить его с выбранным вторым: только реальные общие части выделять в shared code. Отдельный модуль/SDK оправдан при измеримой необходимости. Переиспользовать UX, ошибки и инфраструктуру, а не закрытые сетевые или криптографические реализации магазинов.
+
+## 8. Технический стек и зависимости
+
+Существующий baseline — Kotlin, Compose, Material 3, minSdk 29, compile/target 36, Gradle/AGP из version catalog. Не менять его только потому, что Перекрёсток собран compile SDK 37 или другие магазины поддерживают API 26. Выбор собственных SDK зависит от политики совместимости, доступных зависимостей и реальных тестов Koshelek. Новое исследование не проверяло актуальные release notes инструментов разработки.
+
+Room/SQLite и Android Keystore остаются. CameraX + сравнение офлайн-декодеров остаётся. WorkManager — только подтверждённая необходимость отложенной синхронизации. OAuth SDK (например, AppAuth) добавлять лишь при подходящем разрешённом контракте; HTTP библиотеку выбирать по потребности реального адаптера. Не добавлять аналитические SDK, Google Sign-In, Play Services, навигационные/сетевые/DI-framework зависимости без необходимости. Стабильные версии, license allowlist, dependency locks и CI проверки — сохранить. Проверять итоговую dependency graph и возможность запуска без GMS, а не только отсутствие прямой зависимости в Gradle.
+
+## 9. Проверки качества
+
+| Категория | Обязательные кейсы |
+|---|---|
+| Локальная карта | Leading zeros, case, duplicate payload, точное сохранение символики, поиск/избранное, restart, airplane mode |
+| Рендер | QR, Code 128, EAN-13, UPC-A, PDF417, Data Matrix; контроль корректного входа, размеры, ориентация, контраст, decode round-trip |
+| Camera | Denied/revoked permission, дубль кадров, cancellation, malformed/oversized input, no-GMS |
+| Свежесть | Независимые TTL/refresh/display, Instant/offset parsing, invalid/ambiguous time, timezone/DST/clock change, reboot, invalid offline, one-time consumed/uncertain; смена context, атомарное обновление набора, неполный ответ, исключение чужих артефактов |
+| Сессии | Два аккаунта одного issuer, разные credential audiences при необходимости, sibling brand isolation, параллельный refresh, rotation, process death, revoke, reauth, rate limit, network error, отказ Keystore |
+| Checkout | Неподдерживаемый тип, неверный issuer/account/context/purpose, promo vs primary, отсутствие скрытой status mutation, отмена, ноль запросов до подтверждения, дубль, timeout, неопределённый результат, реальная тестовая касса |
+| Хранилище | AEAD tamper, wrong AAD, invalidated/missing key, transient failure, schema migration, backup/transfer exclusions |
+| Архив | Wrong password, unsupported version, truncation, oversized data, excessive KDF, atomic rollback, duplicate resolution, no credentials by default |
+| UI | Light/dark, TalkBack, font scale, reduced motion, stable code frame, brightness restore, Recents, screenshot policy |
+| Сетевые контракты | Approved fixtures, schema change, partial response, отсутствующие поля, 401/429/5xx, safe idempotent retry, отсутствие retry mutation, отклонение неверных origin/redirect, запрет credential egress |
+| Релиз | AOSP API 29 и 36, физические устройства, offline/no-GMS, lint/unit/instrumentation, OSV/secret/license scans, подписанный CI APK и checksum/SBOM |
+
+Конкретные численные цели latency/размера APK следует установить после первого измеряемого baseline на целевых устройствах, а не выдумывать показатели заранее. Критерий «быстро на кассе» оценивается по времени от открытия приложения до читаемого кода в измеряемом сценарии, включая холодный старт и отсутствие сети.
+
+## 10. Release gates
+
+### Инженерный baseline (P1–P4)
+
+Внутренняя сборка запускается, содержит полноценную локальную работу с картами, сканирование/рендер, защиту, перенос и реальные состояния ошибок. Не маркировать как integration release. Отдельная публичная офлайн-версия возможна только как осознанное решение о стратегии выпуска; это не выполнение исходной цели пяти магазинов.
+
+### Интеграционная альфа
+
+Один реальный issuer с подтверждённым допуском и полным согласованным пользовательским сценарием. Восстановление сессии и автоматическое штатное renewal проверены. Отсутствие сети/истечение кода/отзыв согласия не приводят к ложному отображению действительного кода. Проверены доступные loyalty data, актуальная карта/код, основной checkout, безопасность, contract tests и допустимая тестовая среда. Mock-only integration не считается.
+
+### Первый полноценный публичный релиз
+
+Минимум пять магазинов, каждый прошёл один и тот же утверждённый full gate. Локальные карты не зависят от интеграций. Архив и privacy/security/accessibility review пройдены. Все доступные в UI функции соответствуют реально реализованным capabilities. Неизвестные правила не маскируются. Устойчивость локального приложения не зависит от доступности одного issuer. Релиз выпускается CI через утверждённый tag flow, подписанный APK, checksum, SBOM/license inventory и notes. Ручное распространение в обход release verification не считается выпуском.
+
+### Полный охват
+
+Расширение до 13 целевых программ по мере появления допустимых контрактов. При недоступном контракте сохраняется manual fallback; проект не заявляет полноценную интеграцию лишь из-за присутствия магазина в каталоге. Версионировать и сопровождать фактические контракты по отдельности. Если какая-либо цель объективно недостижима без изменения принципов продукта, фиксировать решение о границах, а не добавлять скрытый backend или запрещённые обходы.
+
+## 11. Карта документации и сопровождение
+
+| Путь | Назначение и сопровождение |
+|---|---|
+| `README.md` | Краткая цель, честное состояние реализации, release milestones, ссылка на canonical requirements и research |
+| `DESIGN.md` | Продуктовые сценарии, границы функций, приватность и критерии полной интеграции |
+| `ROADMAP.md` | P0–P10 и актуальный статус, зависимости/блокеры |
+| `docs/superpowers/specs/2026-12-01-koshelek-architecture-proposal.md` | Заменить устаревшие sections и устранить дублирование; уточнить инструменты, артефакты, checkout, security sequencing |
+| `docs/superpowers/plans/2026-12-01-koshelek-integration-first.md` | Перевести на вертикальные срезы; убрать отставшие checkbox и лишние agent-specific инструкции из публичного текста |
+| `research/README.md` | Уровни доказательств и воспроизводимый инвентарь |
+| `research/<issuer>/README.md` | Внести конкретные поправки из двух аудитов для всех 13 программ |
+| `research/integration-opportunities.md` | Обновить capability/access matrix и не смешивать техническую осуществимость с допуском |
+| `research/verification-2026-12-01.md` | Сохранить исходное исследование и связать с независимой повторной проверкой |
+| `research/apk-audit/` | Разместить нейтральный отчёт и безопасный JSON-реестр хешей; каноническое расположение аудита и реестра |
+| `LICENSE` | Добавить после выбора лицензии владельцем; отдельно проверить совместимость зависимостей |
+| `.gitignore` | Проверить исключение APK/splits, dumps, распакованных DLL/SO, логов, credential files, локальных cache и temporary output |
+
+Исследовательская документация и изменения кода проходят отдельные проверки.
+
+## 12. Открытые решения и блокеры
+
+1. Для каждого магазина доказать актуальную карту/код, основной checkout и остальные условия Full по §3.3; отсутствие доказательства блокирует учёт магазина в целях 1/5/13.
+2. Решить, допустима ли отдельная публичная офлайн-версия до достижения пяти полноценных адаптеров, или до этого выпускаются только внутренние/альфа-артефакты.
+3. Выбрать лицензию исходного проекта и политику внешних вкладов. До выбора не заявлять конкретную лицензию проекта.
+4. Уточнить режимы переноса: базовый архив без auth/session и чувствительных issuer artifacts; потенциальный перенос иных данных только после подтверждения допустимости.
+5. Получить хотя бы один подтверждённый внешний контракт. На текущем материале нельзя гарантировать доступ ни к одной из 13 программ, не говоря о сроках выхода всех интеграций.
+6. Выполнить физическое кассовое тестирование и проверку runtime. Статический разбор не заменяет эти результаты.
+7. Перепроверить версии Android tooling и совместимость зависимостей на момент разработки, не поднимая SDK без необходимости.
+
+## 13. Ближайшая реализация
+
+Build/CI foundation выполнен в PR #7. Следующий этап после P0 — запускаемая Compose-оболочка P1, затем защищённое хранение P2 и рабочее предъявление P3. Параллельно — discovery всех 13 программ с выбором первого адаптера только после получения достаточных подтверждений. Не ждать завершения партнёрского доступа ради локального ядра; не выдавать офлайн-кошелёк за конечный интеграционный продукт.
+
+**Принцип:** минимум инфраструктуры, максимальная проверяемая полезность, одна реально работающая возможность за другой. Архитектура следует за подтверждёнными сценариями, а не пытается заранее универсализировать закрытые реализации магазинов.
+
+## 14. Правила поставки
+
+Исходные APK, восстановленный код, секреты, реальные карты и сырые сетевые логи не коммитить. Лицензия исходного кода остаётся открытым решением.
