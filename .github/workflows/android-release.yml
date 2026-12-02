@@ -1,0 +1,44 @@
+name: Android prerelease
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and attach installable test APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d137f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build APK
+        run: ./gradlew :app:assembleDebug
+      - name: Prepare release files
+        run: |
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          cp "$apk" "koshelek-${GITHUB_REF_NAME}-debug.apk"
+          shasum -a 256 "koshelek-${GITHUB_REF_NAME}-debug.apk" > "koshelek-${GITHUB_REF_NAME}-debug.apk.sha256"
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "koshelek-${GITHUB_REF_NAME}-debug.apk" \
+            "koshelek-${GITHUB_REF_NAME}-debug.apk.sha256" \
+            --title "Koshelek ${GITHUB_REF_NAME}" \
+            --prerelease \
+            --notes "Test prerelease. This debug APK is intended for direct installation; no store integration or cashier validation is required for this build."
