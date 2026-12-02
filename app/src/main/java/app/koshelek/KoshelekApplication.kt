@@ -11,7 +11,7 @@ import app.koshelek.wallet.WalletDatabase
 
 class KoshelekApplication : Application() {
     val vkusVillRepository: VkusVillRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        VkusVillRepository(EncryptedSessionStore(this, "vkusvill"))
+        VkusVillRepository(this, EncryptedSessionStore(this, "vkusvill"))
     }
     val cardRepository: ManualCardRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val database = Room.databaseBuilder(this, WalletDatabase::class.java, "koshelek.db").build()

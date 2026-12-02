@@ -1,5 +1,9 @@
 package app.koshelek.retail
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
 import app.koshelek.security.EncryptedSessionStore
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -9,14 +13,15 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class VkusVillAccount(val phone: String, val number: String, val balance: String?)
+data class VkusVillBonusEntry(val title: String, val detail: String?, val value: String?)
+data class VkusVillAccount(val phone: String, val number: String, val balance: String?, val history: List<VkusVillBonusEntry>)
 
-class VkusVillRepository(private val sessions: EncryptedSessionStore) {
+class VkusVillRepository(private val context: Context, private val sessions: EncryptedSessionStore) {
     fun isSignedIn(): Boolean = sessions.read() != null
 
     suspend fun requestOtp(phone: String) = withContext(Dispatchers.IO) {
         require(phone.filter(Char::isDigit).length >= 10) { "Введите номер телефона полностью" }
-        request("POST", "v1/user/otp/auth", JSONObject().put("phone", phone))
+        request("POST", "v1/user/otp/auth", JSONObject().put("phone", phone).put("number", ""))
         Unit
     }
 
@@ -26,11 +31,13 @@ class VkusVillRepository(private val sessions: EncryptedSessionStore) {
         val payload = result.optJSONObject("data") ?: result
         val access = payload.optString("access_token").ifBlank { payload.optString("token") }
         val refresh = payload.optString("refresh_token")
+        val legacyToken = payload.optString("token")
         val number = payload.optString("number")
         if (access.isBlank() || refresh.isBlank() || number.isBlank()) {
             throw IllegalStateException("VkusVill не вернул полный набор данных сессии")
         }
-        sessions.write(JSONObject().put("phone", phone).put("number", number).put("access", access).put("refresh", refresh).toString())
+        sessions.write(JSONObject().put("phone", phone).put("number", number).put("access", access)
+            .put("refresh", refresh).put("token", legacyToken).toString())
         fetchAccount(false)
     }
 
@@ -58,7 +65,18 @@ class VkusVillRepository(private val sessions: EncryptedSessionStore) {
         }
         val payload = response.optJSONObject("data") ?: response
         val total = if (payload.has("total") && !payload.isNull("total")) payload.optDouble("total").toString() else null
-        return VkusVillAccount(session.optString("phone"), number, total)
+        val history = buildList {
+            val rows = payload.optJSONArray("history") ?: return@buildList
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                add(VkusVillBonusEntry(
+                    title = row.optString("header").takeUnless { it.isBlank() || it == "null" } ?: "Операция",
+                    detail = row.optString("subheader").takeUnless { it.isBlank() || it == "null" },
+                    value = row.optString("value").takeUnless { it.isBlank() || it == "null" },
+                ))
+            }
+        }
+        return VkusVillAccount(session.optString("phone"), number, total, history)
     }
 
     private fun request(method: String, path: String, body: JSONObject?, access: String? = null): JSONObject {
@@ -67,6 +85,20 @@ class VkusVillRepository(private val sessions: EncryptedSessionStore) {
             connectTimeout = 15000
             readTimeout = 20000
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "vkusvill/26.21.6 (Android; ${Build.VERSION.SDK_INT})")
+            setRequestProperty("X-VKUSVILL-DEVICE", "rustore")
+            setRequestProperty("X-VKUSVILL-SOURCE", "6")
+            setRequestProperty("X-VKUSVILL-VERSION", "26.21.6 (2621006)")
+            setRequestProperty("X-VKUSVILL-MODEL", "${Build.MANUFACTURER} ${Build.MODEL}")
+            val vpnEnabled = runCatching {
+                val manager = context.getSystemService(ConnectivityManager::class.java)
+                manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }.getOrDefault(false)
+            setRequestProperty("X-VKUSVILL-VPN-ENABLED", if (vpnEnabled) "1" else "0")
+            sessions.read()?.let { stored ->
+                val token = runCatching { JSONObject(stored).optString("token") }.getOrNull().orEmpty()
+                if (token.isNotBlank() && token != "null") setRequestProperty("X-VKUSVILL-TOKEN", token)
+            }
             access?.let { setRequestProperty("X-VKUSVILL-TOKEN-ACCESS", it) }
             if (body != null) {
                 doOutput = true
@@ -80,7 +112,9 @@ class VkusVillRepository(private val sessions: EncryptedSessionStore) {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                val detail = runCatching { JSONObject(text).optString("message") }.getOrNull().orEmpty()
+                val detail = runCatching {
+                    JSONObject(text).let { it.optString("message").ifBlank { it.optString("error") } }
+                }.getOrNull().orEmpty()
                 throw IllegalStateException("VkusVill HTTP $code${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
             }
             val json = JSONObject(text)

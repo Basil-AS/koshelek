@@ -57,6 +57,11 @@ fun SettingsScreen(repository: VkusVillRepository, modifier: Modifier = Modifier
                     CardBarcode(CardFormat.CODE_128, account!!.number)
                     account!!.balance?.let { Text("Бонусный баланс: $it", style = MaterialTheme.typography.headlineSmall) }
                     if (account!!.balance == null) Text("Сервер не вернул бонусный баланс.", style = MaterialTheme.typography.bodyMedium)
+                    account!!.history.take(5).forEach { entry ->
+                        Text(entry.title, style = MaterialTheme.typography.titleSmall)
+                        entry.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        entry.value?.let { Text("Бонусы: $it", style = MaterialTheme.typography.bodyMedium) }
+                    }
                     Text("История запрашивается за последние 3 месяца при обновлении.", style = MaterialTheme.typography.bodySmall)
                     Button(enabled = !busy, onClick = { busy = true; scope.launch {
                         runCatching { repository.refreshAccount() }.onSuccess { account = it; message = "Данные обновлены" }
