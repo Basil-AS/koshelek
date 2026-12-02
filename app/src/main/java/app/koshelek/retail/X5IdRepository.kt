@@ -5,6 +5,7 @@ import app.koshelek.security.EncryptedSessionStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -14,11 +15,20 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
+data class X5LoyaltyData(
+    val barcode: String,
+    val points: Int,
+    val rubles: Double,
+    val barcodeTtlSeconds: Int,
+)
+
 class X5IdRepository(private val sessions: EncryptedSessionStore) {
     private val signedInState = MutableStateFlow(
         runCatching { JSONObject(sessions.read() ?: "{}").optString("access").isNotBlank() }.getOrDefault(false),
     )
     val signedIn: StateFlow<Boolean> = signedInState
+    private val loyaltyState = MutableStateFlow<X5LoyaltyData?>(null)
+    val loyalty: StateFlow<X5LoyaltyData?> = loyaltyState.asStateFlow()
 
     fun authorizationUrl(): String {
         val verifier = base64Url(ByteArray(32).also(SecureRandom()::nextBytes))
@@ -60,7 +70,31 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
         "Вход выполнен. Штрихкод ещё не загружен."
     }
 
-    suspend fun signOut() = withContext(Dispatchers.IO) { sessions.clear(); signedInState.value = false }
+    suspend fun signOut() = withContext(Dispatchers.IO) {
+        sessions.clear()
+        loyaltyState.value = null
+        signedInState.value = false
+    }
+
+    suspend fun refreshLoyaltyData(): X5LoyaltyData = withContext(Dispatchers.IO) {
+        val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
+        val accessToken = saved.optString("access")
+        if (accessToken.isBlank()) throw IllegalStateException("Войдите в X5 ID")
+
+        // These are the remote barcode and balance paths called by the original X5 loyalty client.
+        val barcodeData = getLoyaltyData(accessToken, "cards/public/v1/barcode")
+        val balanceData = getLoyaltyData(accessToken, "points/public/v1/balance")
+        val barcode = barcodeData.optString("barcode")
+        if (barcode.isBlank()) throw IllegalStateException("X5 не вернул штрихкод карты")
+        val result = X5LoyaltyData(
+            barcode = barcode,
+            points = balanceData.optInt("points", -1),
+            rubles = balanceData.optDouble("rubles", Double.NaN),
+            barcodeTtlSeconds = barcodeData.optInt("ttl", 0),
+        )
+        loyaltyState.value = result
+        result
+    }
 
     suspend fun refreshSession() = withContext(Dispatchers.IO) {
         val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
@@ -96,6 +130,28 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
         } finally { connection.disconnect() }
     }
 
+    private fun getLoyaltyData(accessToken: String, path: String): JSONObject {
+        val connection = (URL("$LOYALTY_ENDPOINT$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 20000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Authorization", "Bearer $accessToken")
+            setRequestProperty("User-Agent", "Koshelek/0.1.0 (Android)")
+        }
+        try {
+            val status = connection.responseCode
+            val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) {
+                val detail = runCatching { JSONObject(text).optString("message") }.getOrNull().orEmpty()
+                throw IllegalStateException("X5 loyalty HTTP $status${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
+            }
+            val envelope = JSONObject(text)
+            return envelope.optJSONObject("data") ?: envelope
+        } finally { connection.disconnect() }
+    }
+
     private fun base64Url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
 
@@ -104,5 +160,6 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
         const val REDIRECT_URI = "x5id.tcx://oauth2redirect"
         const val AUTH_ENDPOINT = "https://id.x5.ru/auth/realms/ssox5id/protocol/openid-connect/auth"
         const val TOKEN_ENDPOINT = "https://id.x5.ru/auth/realms/ssox5id/protocol/openid-connect/token"
+        const val LOYALTY_ENDPOINT = "https://x5m.x5.ru/phygital/api/"
     }
 }
