@@ -43,7 +43,8 @@ class MainActivity : ComponentActivity() {
         val vkusVillRepository = (application as KoshelekApplication).vkusVillRepository
         val magnitRepository = (application as KoshelekApplication).magnitIdRepository
         val x5Repository = (application as KoshelekApplication).x5IdRepository
-        setContent { KoshelekTheme { KoshelekApp(repository, vkusVillRepository, magnitRepository, x5Repository, x5Result) } }
+        val lentaRepository = (application as KoshelekApplication).lentaRepository
+        setContent { KoshelekTheme { KoshelekApp(repository, vkusVillRepository, magnitRepository, x5Repository, lentaRepository, x5Result) } }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -69,6 +70,7 @@ private fun KoshelekApp(
     vkusVillRepository: app.koshelek.retail.VkusVillRepository,
     magnitRepository: app.koshelek.retail.MagnitIdRepository,
     x5Repository: app.koshelek.retail.X5IdRepository,
+    lentaRepository: app.koshelek.retail.LentaRepository,
     x5Result: String?,
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.Wallet) }
@@ -157,7 +159,7 @@ private fun KoshelekApp(
                 onRetry = { reload++ },
             )
 
-            else -> SettingsScreen(vkusVillRepository, magnitRepository, x5Repository, x5Result, modifier = Modifier.padding(padding))
+            else -> SettingsScreen(vkusVillRepository, magnitRepository, x5Repository, lentaRepository, x5Result, modifier = Modifier.padding(padding))
         }
     }
 }
