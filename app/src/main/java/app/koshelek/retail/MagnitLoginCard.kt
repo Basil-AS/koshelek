@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import app.koshelek.wallet.CardBarcode
+import app.koshelek.wallet.CardFormat
 
 @Composable
 fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifier) {
@@ -32,11 +36,20 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
     var profile by remember { mutableStateOf<MagnitIdProfile?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    val loyalty by repository.loyalty.collectAsState()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(repository) {
         if (repository.isSignedIn()) runCatching { repository.refreshProfile() }
-            .onSuccess { profile = it }.onFailure { message = it.message }
+            .onSuccess { profile = it; runCatching { repository.refreshLoyaltyData() }.onFailure { error -> message = error.message } }
+            .onFailure { message = it.message }
+    }
+
+    LaunchedEffect(loyalty?.totpStepSeconds, loyalty?.cardNumber) {
+        while (loyalty != null) {
+            repository.refreshQrCode()
+            delay(1000)
+        }
     }
 
     Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
@@ -44,9 +57,16 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
             Text("Магнит", style = MaterialTheme.typography.titleLarge)
             if (profile != null) {
                 Text("Magnit ID · ${profile!!.name?.let { "$it · " }.orEmpty()}${profile!!.phone}")
-                Text("Профиль получен из /v1/profile. Штрихкод и бонусный баланс этой интеграцией пока не подтверждены.", style = MaterialTheme.typography.bodySmall)
+                loyalty?.let { card ->
+                    Text("Карта Магнита${card.status?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.titleMedium)
+                    CardBarcode(CardFormat.QR_CODE, card.qrPayload)
+                    Text("Номер карты: ${card.cardNumber}", style = MaterialTheme.typography.bodySmall)
+                    card.points?.let { Text("Бонусы: $it") }
+                    card.expiringPoints?.takeIf { it > 0 }?.let { Text("Экспресс-баллы: $it") }
+                    if (card.totpKey != null) Text("Динамический код обновится через ${card.qrSecondsRemaining} с", style = MaterialTheme.typography.bodySmall)
+                } ?: Text("Карта и бонусный баланс ещё не загружены.", style = MaterialTheme.typography.bodySmall)
                 Button(enabled = !busy, onClick = { busy = true; scope.launch {
-                    runCatching { repository.refreshProfile() }.onSuccess { profile = it; message = "Данные обновлены" }
+                    runCatching { repository.refreshProfile(); repository.refreshLoyaltyData() }.onSuccess { message = "Карта и бонусы обновлены" }
                         .onFailure { message = it.message }; busy = false
                 } }) { Text("Обновить") }
                 OutlinedButton(enabled = !busy, onClick = { scope.launch { repository.signOut(); profile = null } }) { Text("Выйти") }
@@ -61,7 +81,10 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
                     OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Код из SMS") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true)
                     Button(enabled = !busy && code.isNotBlank(), onClick = { busy = true; message = null; scope.launch {
                         runCatching { repository.confirmOtp(phone, attemptId!!, code) }
-                            .onSuccess { profile = it; attemptId = null; code = "" }
+                            .onSuccess { profile = it; attemptId = null; code = "";
+                                runCatching { repository.refreshLoyaltyData() }.onSuccess { message = "Вход выполнен. Карта и бонусы загружены." }
+                                    .onFailure { message = "Вход выполнен, но карта не загрузилась: ${it.message}" }
+                            }
                             .onFailure { message = it.message }; busy = false
                     } }) { Text("Войти") }
                 }

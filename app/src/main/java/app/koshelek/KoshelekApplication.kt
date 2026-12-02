@@ -20,7 +20,7 @@ class KoshelekApplication : Application() {
         MagnitIdRepository(this, EncryptedSessionStore(this, "magnit"))
     }
     val x5IdRepository: X5IdRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        X5IdRepository(EncryptedSessionStore(this, "perekrestok"))
+        X5IdRepository(this, EncryptedSessionStore(this, "perekrestok"))
     }
     val lentaRepository: LentaRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         LentaRepository(EncryptedSessionStore(this, "lenta"))
