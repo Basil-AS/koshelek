@@ -163,7 +163,7 @@ fun CardDetailsScreen(
     onDelete: suspend () -> Unit,
 ) {
     var confirmDelete by rememberSaveable(card.id) { mutableStateOf(false) }
-    var deleting by rememberSaveable(card.id) { mutableStateOf(false) }
+    var deleting by remember(card.id) { mutableStateOf(false) }
     var deleteError by rememberSaveable(card.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -275,7 +275,7 @@ fun CardEditorScreen(
                     CardFormat.entries.forEach { option ->
                         DropdownMenuItem(
                             text = { Text(option.label) },
-                            onClick = { format = option; formatsExpanded = false },
+                            onClick = { format = option; formatsExpanded = false; error = null },
                         )
                     }
                 }
@@ -290,7 +290,7 @@ fun CardEditorScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Код карты") },
-                supportingText = { Text("Символы сохраняются без изменения; максимум ${ManualCardCipher.MAX_VALUE_LENGTH}") },
+                supportingText = { Text("Символы сохраняются без изменения. Для EAN-13 и UPC-A укажите полный номер с контрольной цифрой.") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, autoCorrectEnabled = false),
                 minLines = 2,
                 maxLines = 5,

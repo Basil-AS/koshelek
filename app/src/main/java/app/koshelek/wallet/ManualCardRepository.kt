@@ -45,6 +45,7 @@ class ManualCardRepository(
         require(draft.value.isNotEmpty() && draft.value.length <= ManualCardCipher.MAX_VALUE_LENGTH) {
             "Код карты должен содержать от 1 до ${ManualCardCipher.MAX_VALUE_LENGTH} символов"
         }
+        validateBarcodeValue(draft.format, draft.value)
 
         try {
             database.withTransaction {

@@ -24,6 +24,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import app.koshelek.wallet.CardBarcode
 import app.koshelek.wallet.CardFormat
@@ -40,15 +43,23 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(repository) {
-        if (repository.isSignedIn()) runCatching { repository.refreshProfile() }
-            .onSuccess { profile = it; runCatching { repository.refreshLoyaltyData() }.onFailure { error -> message = error.message } }
-            .onFailure { message = it.message }
+        busy = true
+        try {
+            if (withContext(Dispatchers.IO) { repository.isSignedIn() }) {
+                profile = repository.refreshProfile()
+                repository.refreshLoyaltyData()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            message = error.message ?: "Не удалось загрузить данные Магнита"
+        } finally { busy = false }
     }
 
-    LaunchedEffect(loyalty?.totpStepSeconds, loyalty?.cardNumber) {
-        while (loyalty != null) {
+    LaunchedEffect(loyalty?.cardNumber, loyalty?.qrPayload != null) {
+        while (loyalty?.qrPayload != null) {
             repository.refreshQrCode()
-            delay(1000)
+            delay(1_000)
         }
     }
 
@@ -59,36 +70,70 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
                 Text("Magnit ID · ${profile!!.name?.let { "$it · " }.orEmpty()}${profile!!.phone}")
                 loyalty?.let { card ->
                     Text("Карта Магнита${card.status?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.titleMedium)
-                    CardBarcode(CardFormat.QR_CODE, card.qrPayload)
+                    card.qrPayload?.let { payload -> CardBarcode(CardFormat.QR_CODE, payload) }
+                    card.qrUnavailableReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text("Номер карты: ${card.cardNumber}", style = MaterialTheme.typography.bodySmall)
                     card.points?.let { Text("Бонусы: $it") }
                     card.expiringPoints?.takeIf { it > 0 }?.let { Text("Экспресс-баллы: $it") }
-                    if (card.totpKey != null) Text("Динамический код обновится через ${card.qrSecondsRemaining} с", style = MaterialTheme.typography.bodySmall)
+                    card.qrSecondsRemaining?.let { Text("Динамический код обновится через $it с", style = MaterialTheme.typography.bodySmall) }
                 } ?: Text("Карта и бонусный баланс ещё не загружены.", style = MaterialTheme.typography.bodySmall)
                 Button(enabled = !busy, onClick = { busy = true; scope.launch {
-                    runCatching { repository.refreshProfile(); repository.refreshLoyaltyData() }.onSuccess { message = "Карта и бонусы обновлены" }
-                        .onFailure { message = it.message }; busy = false
+                    try {
+                        profile = repository.refreshProfile()
+                        repository.refreshLoyaltyData()
+                        message = "Данные карты и бонусы обновлены"
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        message = error.message ?: "Не удалось обновить данные Магнита"
+                    } finally { busy = false }
                 } }) { Text("Обновить") }
-                OutlinedButton(enabled = !busy, onClick = { scope.launch { repository.signOut(); profile = null } }) { Text("Выйти") }
+                OutlinedButton(enabled = !busy, onClick = { busy = true; scope.launch {
+                    runCatching { repository.signOut() }
+                        .onSuccess { profile = null; attemptId = null; code = ""; message = null }
+                        .onFailure {
+                            if (it is CancellationException) throw it
+                            message = it.message ?: "Не удалось выйти"
+                        }
+                    busy = false
+                } }) { Text("Выйти") }
             } else {
-                OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Телефон") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
+                OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Телефон") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true,
+                    enabled = !busy && attemptId == null)
                 if (attemptId == null) {
                     Button(enabled = !busy && phone.isNotBlank(), onClick = { busy = true; message = null; scope.launch {
                         runCatching { repository.requestOtp(phone) }.onSuccess { attemptId = it; message = "Запрос отправлен. Проверьте SMS." }
-                            .onFailure { message = it.message }; busy = false
+                            .onFailure {
+                                if (it is CancellationException) throw it
+                                message = it.message
+                            }; busy = false
                     } }) { Text("Получить код") }
                 } else {
-                    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Код из SMS") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true)
+                    OutlinedTextField(code, { code = it.filter { char -> char in '0'..'9' }.take(8) }, Modifier.fillMaxWidth(),
+                        label = { Text("Код из SMS") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true, enabled = !busy)
                     Button(enabled = !busy && code.isNotBlank(), onClick = { busy = true; message = null; scope.launch {
                         runCatching { repository.confirmOtp(phone, attemptId!!, code) }
-                            .onSuccess { profile = it; attemptId = null; code = "";
-                                runCatching { repository.refreshLoyaltyData() }.onSuccess { message = "Вход выполнен. Карта и бонусы загружены." }
-                                    .onFailure { message = "Вход выполнен, но карта не загрузилась: ${it.message}" }
+                            .onSuccess {
+                                profile = it
+                                attemptId = null
+                                code = ""
+                                runCatching { repository.refreshLoyaltyData() }
+                                    .onSuccess { message = "Вход выполнен. Данные карты загружены." }
+                                    .onFailure { error ->
+                                        if (error is CancellationException) throw error
+                                        message = "Вход выполнен, но данные карты не загружены: ${error.message.orEmpty()}"
+                                    }
                             }
-                            .onFailure { message = it.message }; busy = false
+                            .onFailure {
+                                if (it is CancellationException) throw it
+                                message = it.message
+                            }; busy = false
                     } }) { Text("Войти") }
+                    OutlinedButton(enabled = !busy, onClick = { attemptId = null; code = ""; message = null }) { Text("Изменить номер") }
                 }
-                Text("Вход использует OTP endpoints из Magnit ID APK. Если сервер потребует антифрод-токен или challenge, приложение покажет ответ сервера и не подменит его.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Код отправляет Магнит. Проверка входа с реальным аккаунтом ещё не завершена.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (busy) CircularProgressIndicator()
             message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }

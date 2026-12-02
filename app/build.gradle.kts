@@ -1,4 +1,5 @@
 import com.github.jk1.license.filter.SpdxLicenseBundleNormalizer
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -13,6 +14,15 @@ val signingKeyAlias = providers.environmentVariable("ANDROID_SIGNING_KEY_ALIAS")
 val signingKeyPassword = providers.environmentVariable("ANDROID_SIGNING_KEY_PASSWORD").orNull
 val hasReleaseSigning = listOf(signingStoreFile, signingStorePassword, signingKeyAlias, signingKeyPassword)
     .all { !it.isNullOrBlank() }
+val releaseVersion = Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
+}
+val appVersionName = requireNotNull(releaseVersion.getProperty("versionName"))
+val appVersionCode = requireNotNull(releaseVersion.getProperty("versionCode").toIntOrNull())
+require(appVersionName.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?"))) {
+    "versionName must be a semantic version"
+}
+require(appVersionCode in 1..2_100_000_000) { "versionCode is outside Android's supported range" }
 
 android {
     namespace = "app.koshelek"
@@ -23,8 +33,8 @@ android {
         applicationId = "app.koshelek"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
