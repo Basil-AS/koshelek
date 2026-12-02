@@ -3,6 +3,7 @@ package app.koshelek.retail
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import app.koshelek.BuildConfig
 import app.koshelek.security.EncryptedSessionStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,8 +42,10 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
     val pyaterochkaCard: StateFlow<PyaterochkaCardData?> = pyaterochkaCardState.asStateFlow()
 
     suspend fun authorizationUrl(): String = withContext(Dispatchers.IO) { sessionMutex.withLock {
-        val verifier = base64Url(ByteArray(32).also(SecureRandom()::nextBytes))
-        val challenge = base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
+        // Match the official X5 client: its AppAuth builder creates a 64-byte PKCE verifier.
+        val verifier = base64Url(ByteArray(64).also(SecureRandom()::nextBytes))
+        val challenge = base64Url(MessageDigest.getInstance("SHA-256")
+            .digest(verifier.toByteArray(Charsets.ISO_8859_1)))
         val state = base64Url(ByteArray(24).also(SecureRandom()::nextBytes))
         val saved = JSONObject(sessions.read() ?: "{}")
         sessions.write(saved.put("pending_state", state).put("verifier", verifier)
@@ -77,6 +80,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             "grant_type" to "authorization_code", "client_id" to CLIENT_ID,
             "redirect_uri" to X5_REDIRECT_URI, "code" to code,
             "code_verifier" to verifier,
+            "client_secret" to requireX5ClientSecret(),
         ))
         val access = tokens.optString("access_token")
         val refresh = tokens.optString("refresh_token")
@@ -134,7 +138,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
     private fun refreshStoredSession(): String {
         val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
         val tokens = postForm(mapOf("grant_type" to "refresh_token", "client_id" to CLIENT_ID,
-            "refresh_token" to saved.getString("refresh")))
+            "refresh_token" to saved.getString("refresh"), "client_secret" to requireX5ClientSecret()))
         val access = tokens.optString("access_token")
         val refresh = tokens.optString("refresh_token").ifBlank { saved.getString("refresh") }
         if (access.isBlank()) throw IllegalStateException("X5 ID не обновил сессию")
@@ -151,11 +155,13 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             readTimeout = 20000
             doOutput = true
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
         }
         try {
             val body = fields.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val bodyBytes = body.toByteArray(Charsets.UTF_8)
+            connection.setFixedLengthStreamingMode(bodyBytes.size)
+            connection.outputStream.use { it.write(bodyBytes) }
             val status = connection.responseCode
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -164,7 +170,22 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
                     sequenceOf("error_description", "error", "message", "detail")
                         .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
                 } }.getOrNull().orEmpty().take(240)
-                throw IllegalStateException("X5 ID HTTP $status${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
+                val htmlDetail = if (detail.isBlank() && connection.contentType.orEmpty().contains("html", ignoreCase = true)) {
+                    text.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
+                        .replace(Regex("(?s)<[^>]*>"), " ")
+                        .replace(Regex("\\s+"), " ").trim().take(140)
+                } else ""
+                val responseType = connection.contentType?.substringBefore(';')?.take(60)
+                val authChallenge = connection.getHeaderField("WWW-Authenticate")?.take(100)
+                val requestId = sequenceOf("X-Request-ID", "X-Correlation-ID", "X-Trace-ID")
+                    .mapNotNull(connection::getHeaderField).firstOrNull()?.take(100)
+                val diagnostics = listOfNotNull(
+                    detail.takeIf(String::isNotBlank) ?: htmlDetail.takeIf(String::isNotBlank),
+                    responseType?.let { "type=$it" },
+                    authChallenge?.let { "auth=$it" },
+                    requestId?.let { "request=$it" },
+                ).joinToString("; ").take(260)
+                throw IllegalStateException("X5 ID HTTP $status${diagnostics.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
             }
             return JSONObject(text)
         } finally { connection.disconnect() }
@@ -218,6 +239,8 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
 
     private fun base64Url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+    private fun requireX5ClientSecret(): String = BuildConfig.X5_CLIENT_SECRET.takeIf(String::isNotBlank)
+        ?: throw IllegalStateException("X5 client authentication is not configured in this build")
     private fun deviceId(): String = context.getSharedPreferences("x5_client", Context.MODE_PRIVATE).let { prefs ->
         prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
             check(prefs.edit().putString("device_id", it).commit())

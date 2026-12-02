@@ -33,6 +33,7 @@ jobs:
       ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
       ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
       ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+      X5_CLIENT_SECRET: ${{ secrets.X5_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,9 +54,9 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
       - name: Require release signing credentials
         run: |
-          for name in ANDROID_SIGNING_KEYSTORE_BASE64 ANDROID_SIGNING_STORE_PASSWORD ANDROID_SIGNING_KEY_ALIAS ANDROID_SIGNING_KEY_PASSWORD; do
+          for name in ANDROID_SIGNING_KEYSTORE_BASE64 ANDROID_SIGNING_STORE_PASSWORD ANDROID_SIGNING_KEY_ALIAS ANDROID_SIGNING_KEY_PASSWORD X5_CLIENT_SECRET; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Missing repository secret: $name. Restore the existing signing credentials; do not generate a replacement key."
+              echo "::error::Missing required repository secret: $name."
               exit 1
             fi
           done

@@ -45,6 +45,8 @@ jobs:
           chmod 600 "$key"
           echo "ANDROID_CI_DEBUG_KEYSTORE_PATH=$key" >> "$GITHUB_ENV"
       - name: Build, test, and check runtime licenses
+        env:
+          X5_CLIENT_SECRET: ${{ secrets.X5_CLIENT_SECRET }}
         run: ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:checkLicense
       - name: Verify installable debug APK signature
         env:
