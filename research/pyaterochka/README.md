@@ -11,9 +11,10 @@ Package ru.pyaterochka.app.browser; versionCode 103917831; min API 28, target 36
 В classes7.dex:
 - pyaterochka.app.delivery.loyalty.data.LoyaltyCardsRepositoryImpl имеет поля loyaltyCardsService, loyaltyUrlsProvider, logger и getCards.
 - pyaterochka.app.delivery.loyalty.data.remote.LoyaltyCardsService.loadCards.
+- Целевой разбор runtime-класса показывает, что repository берёт URL у `LoyaltyUrlsProvider.getCardsUrl()` и выполняет Retrofit `@GET @Url`; фиксированный адрес по этому callsite не задан. В одном статическом пути logger получает объект карты, но уровень логирования, редакция полей и фактическая запись в логи не проверены.
 - delivery/cart/loyalty/data/LoyaltyCardApi и LoyaltyCardRepositoryImpl; getLoyaltyCardDetail coroutine.
 - ProfitsRepositoryImpl/getProfits и ProfitsService: данные выгоды; не путать с кассовым QR.
-В других DEX: com.xfivetech.loyalty.model.data.db.PatrikiDataBase и Room Impl; VirtualQrScanException.PublicKeyNotFound, строки VirtualQrScanService, QR_CODE_NEW_GENERATION_FLOW_EPL, QR_CODE_NEW_GENERATION_FLOW_EPL_DEV, qr_code_orange, QR_PAGE_BARCODE, qr_page_qr_block_qr_with_barcode_description, qr_page_confirm_device_button/text. Ресурсы программы X5/Апельсин, QR и barcode страницы. Отдельный BarcodeSearchApi, BarcodeSearchRepositoryImpl.getProductByBarcode, CatalogSearchBarcodeViewModel — поиск товара.
+В других DEX: com.xfivetech.loyalty.model.data.db.PatrikiDataBase и Room Impl; VirtualQrScanException.PublicKeyNotFound, строки VirtualQrScanService, QR_CODE_NEW_GENERATION_FLOW_EPL, QR_CODE_NEW_GENERATION_FLOW_EPL_DEV, qr_code_orange, QR_PAGE_BARCODE, qr_page_qr_block_qr_with_barcode_description, qr_page_confirm_device_button/text. Ресурсы программы X5/Апельсин, QR и barcode страницы. Отдельный BarcodeSearchApi, BarcodeSearchRepositoryImpl.getProductByBarcode, CatalogSearchBarcodeViewModel — поиск товара, не сканирование кассового QR.
 
 ## Сравнение с Перекрёстком 4.3.0
 
@@ -29,3 +30,11 @@ Package ru.pyaterochka.app.browser; versionCode 103917831; min API 28, target 36
 
 ## Границы исследования
 Целевой статический анализ присланных APK: AndroidManifest, ZIP, DEX string/type/class/method/field tables, выборочно JavaScript или ASCII-строки нативного AOT. Не проводились запуск приложения, запросы к серверам, авторизация и кассовые операции; подписи не проверялись криптографически (извлечены отпечатки сертификатов). Наличие класса, строки, ресурса, SDK или feature flag не доказывает активацию функции. Не установленные параметры не следует подставлять в реализацию. Для интеграции проверять официально разрешённые интерфейсы и собственную тестовую учётную запись.
+
+## Повторная независимая проверка
+
+[Отчёт второй партии](../apk-audit/remaining-seven-apk-research.md) · [Инвентарь](../apk-audit/remaining-seven-apk-inventory.json). VersionCode совпадает с предыдущим исследованием; совпадение всех прежних SHA-256 не установлено.
+
+C: classes7.dex getCards вызывает LoyaltyUrlsProvider.getCardsUrl → loadCards → CardInformation.getCardData → CardData.getCards; provider зависит от remote config. Сравнение определённых com/xfivetech/ дескрипторов: 332 в Пятёрочке, 9 745 в base Перекрёстка, 239 общих; среди них PatrikiDataBase и VirtualQrScanException.PublicKeyNotFound. Не доказана одинаковая реализация QR и совместимость токенов. Проверять каждый issuer/approved origin, не наследовать capabilities.
+
+Смещения и методы приведены в отчёте. Динамические тесты, серверный контракт и кассовое принятие не подтверждены.

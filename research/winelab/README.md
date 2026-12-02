@@ -33,7 +33,7 @@ Kotlin/Java, Compose, Retrofit, OkHttp, Kotlin Serialization, ZXing, DataStore (
 ### Связи между методами
 
 - classes9.dex: BonusProgramInteractorImpl.getDynamicQRCode вызывает getQrCodeRemoteConfigSettings, LoyaltyQRCodeSettings.isDynamicQRCodeEnabled, StoreInteractor.getSelectedStoreId, BonusProgramRepository.getDynamicQRCode и мапперы результата. Это подтверждает зависимость от настройки динамического QR и контекста выбранного магазина.
-- classes8.dex: BonusProgramRepositoryImpl.getDynamicQRCode создаёт coroutine getDynamicQRCode$2, где есть поле storeId. invokeSuspend вызывает BonusProgramService.getDynamicQRCode и NetworkUtilsKt.toResult/toErrorResult.
+- classes8.dex: `BonusProgramRepositoryImpl.getDynamicQRCode` создаёт coroutine `getDynamicQRCode$2`, где есть поле `storeId`. Вызов идёт в BonusProgramService; Retrofit-аннотация использует путь-константу `/restapi/v2/siteWineLab/loyalty/code` с query `storeId`.
 - classes9.dex: BonusProgramMappersKt.toDynamicQRCodeDataResult вызывает DynamicQRCode.getValue, getExpiration, DateUtilsKt.toLocalDateTime и создаёт QRCodeData. Следовательно, клиент обрабатывает серверное значение и переданное время истечения; формат времени и timezone не восстановлены.
 - classes10.dex: BonusProgramDynamicQRCodeStateKt.decrementTimer обращается к timerValueInMillis и копирует состояние; isDynamicQRCodeExpired/isDynamicQRCodeNotExpired обращаются к timerValueInMillis и dynamicQRCodeValue. Есть initDynamicQrCodeState, isTimerValueLessThanMin, isTimerVisible.
 - UI: BonusProgramQRCode, LoyaltyQRCode, BonusProgramQRCodeTimer, UpdateQRCodeButton, BonusProgramInteractorImpl.onUpdateQRCodeClick. Отдельные OrderQRCode, OrderQRCodeYandexPayContent и OrderQRCodeItem.getComboQrCodeValue — коды заказов/платёжные сценарии; не смешивать их с обычной лояльностью.
@@ -52,3 +52,11 @@ Kotlin/Java, Compose, Retrofit, OkHttp, Kotlin Serialization, ZXing, DataStore (
 ## Границы исследования
 
 AndroidManifest, ZIP, SHA-256, APK Signing Block, DEX string/type/class/field/method tables, выборочный разбор invoke-инструкций с учётом размеров DEX-опкодов. Не выполнена полная декомпиляция, динамическое тестирование, проверка сертификатов или серверных контрактов. Исследованы предоставленные файлы, происхождение из конкретного магазина приложений не подтверждено.
+
+## Повторная независимая проверка
+
+[Отчёт второй партии](../apk-audit/remaining-seven-apk-research.md) · [Инвентарь](../apk-audit/remaining-seven-apk-inventory.json). VersionCode совпадает с предыдущим исследованием; совпадение всех прежних SHA-256 не установлено.
+
+C: подтверждены выбранный storeId и feature flag, repository/service и mapper; DateUtilsKt.toLocalDateTime вызывает OffsetDateTime.parse → Instant → zone → LocalDateTime, default zone — systemDefault. В Koshelek хранить абсолютный deadline и учитывать смену зоны, clock skew и store context. Отдельный HistoryLoyaltyService подтверждён вызовами login/history/details; совместимость токенов U. TTL/кассовое принятие/внешний доступ U.
+
+Смещения и методы приведены в отчёте. Динамические тесты, серверный контракт и кассовое принятие не подтверждены.

@@ -9,7 +9,7 @@
 Присутствуют две отдельные подсистемы:
 - `com.xfivetech.loyalty.model.data.repository.BarcodeRepositoryImpl` (getBarcode, getBarcodeFromCache, getOfflineBarcode), `LoyaltySharedRepositoryImpl` (getBarcode, getCachedBarcode, getRemoteBarcode), `LoyaltyPreferences$getBarcode$1`.
 - `com.xfivetech.loyalty.model.data.repository.qrgeneration.QrGenerationRepositoryImpl` (имена coroutine: generateLoyaltyFingerPrint, generateQrOrangeString, registerKeyPairAndGenerateFingerprint, persistRegisteredKeyPair, handleMissingPrivateKey, tryRecoverKeyPair, timerTicker, validateCardAndContinueGeneration, trackQrSignedIfChanged). Есть `KeyRecoveryOutcome`, `QrGenerationStatus` и `QrKeyPairDebugActionsImpl$verifyLocalSignature$1`.
-В classes3.dex подтверждены вызовы coroutine getBarcodeFromCache/getOfflineBarcode к repository.c.d/c.c, generateLoyaltyFingerPrint и registerKeyPairAndGenerateFingerprint к qrgeneration.a.j/a.v. Это сильные статические признаки отдельного формирования/подписи QR, регистрации ключевой пары и восстановления ключей. Алгоритм, формат подписи, применимость к каждой карте и точные правила не установлены.
+В classes3.dex подтверждены вызовы coroutine getBarcodeFromCache/getOfflineBarcode к repository.c.d/c.c; целевой анализ runtime-класса `com.xfivetech.loyalty.model.data.repository.c` показал ветви remote fetch→model→cache, чтение кэша и fallback на offline value. Это доказывает клиентский fallback кодового значения, но не его допустимый возраст/TTL и не принятие кассой. Для QR подтверждены вызовы generateLoyaltyFingerPrint и registerKeyPairAndGenerateFingerprint к qrgeneration.a.j/a.v. Это сильные статические признаки отдельного формирования/подписи QR, регистрации ключевой пары и восстановления ключей. Алгоритм, формат подписи, применимость к каждой карте и точные правила не установлены.
 - UI: `QrPageViewModel` coroutine handleBarcodeFromCache, offlineBarcodeState, observeNetworkStatusChanges, onRetryQrCodeClick, updateQrBlockState; `GreenBlockV2ViewModel` observeQr, restoreCurrentQr.
 - Сканер `BarcodeScannerViewModel` содержит openProductCard и startBarcodeSearch — не путать с кассовым кодом.
 
@@ -21,3 +21,12 @@
 
 ## Границы проверки
 Статический анализ предоставленных APK: бинарный AndroidManifest.xml, ZIP, DEX string/type/class/method tables, выборочные invoke/const-string инструкции, при наличии нативные строки. Полный JADX/IL/Dart-декомпилятор недоступен. Приложение не запускалось, серверы не опрашивались, трафик и реальные кассовые операции не проверены. Названия классов/методов и строк не равнозначны подтверждению серверного контракта или активной функции. SDK в коде не доказывает отправку данных. Отпечатки сертификатов извлечены из v2/v3 signing block; криптографическая проверка подписей APK не выполнялась. Не публикуются секреты, ключи или персональные данные.
+
+## Повторный статический аудит
+
+[Отчёт и уровни доказательств M/C/R/H/U](../apk-audit/koshelek-apk-research.md) · [инвентарь файлов](../apk-audit/koshelek-apk-inventory.json). VersionCode совпадает с предыдущим исследованием; идентичность всех исходных APK по SHA-256 не установлена.
+
+- **C:** Повторно проверены независимые пути получения и кэширования barcode, offline fallback, auth/session refresh и отдельное состояние QR keypair/recovery. Валидность сессии не гарантирует readiness предъявления.
+- **U:** Конкретные правила приёма кэшированных и локально подготовленных артефактов не установлены. Поддержка возможна только через разрешённый механизм; не воспроизводить закрытую криптографию или регистрацию устройства.
+
+Результаты относятся к конкретным APK. Динамические тесты, серверный контракт, допуск Koshelek и кассовая работоспособность не подтверждены.

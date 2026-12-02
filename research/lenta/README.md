@@ -11,7 +11,7 @@
 - `BonusCardsTimeIntervalRepositoryImpl`: bonusCardsExpiredFlow, canFetchBonusCards, getActiveBonusCards, updateBonusCards, updateFromFullscreenSetValue. В classes.dex конструктор создаёт timerFlow и logoutFlow и вызывает AuthStatusDataSource.isAuthorizedFlow.
 - `CachedBonusCardsRepositoryImpl.getUserBonusCards` в classes.dex вызывает PreferencesApi.getUserBonusCards и Gson TypeToken; setUserBonusCards создаёт BonusCards.Card и вызывает PreferencesApi.setUserBonusCards.
 - `BonusCardDatamatrixKt`: BonusCardDatamatrix, CardDatamatrix, DatamatrixBarcode; отдельные legacy barcode и fullscreen barcode экраны; middleware GetBonusCards, CachedBonusCards, BonusCardsExpiredObserve.
-Вывод: есть модели серверных кодов и интервала, кэширование, реакция на expiry/logout и Data Matrix UI наряду с legacy barcode. Не утверждаем, что каждый код обязательно Data Matrix, действителен офлайн или изменяется каждые N секунд. Численный TTL и payload неизвестны. QR для выдачи заказов в orderhistory/orderstatus — отдельный сценарий.
+Вывод: `BonusCardsRepositoryImpl.getBonusCards()` передаёт `ApiOptions("LOY")`; кэш сериализует карты. `BonusCardsTimeIntervalRepositoryImpl.updateBonusCards` использует `validForSeconds`, а при null/неположительном значении ставит 300 секунд до повторного допуска fetch. Это клиентский интервал обновления списка, не доказанный TTL предъявляемого кода. Есть реакция на expiry/logout и Data Matrix UI наряду с legacy barcode. Не утверждаем, что каждый код обязательно Data Matrix, действителен офлайн или меняется каждые N секунд. Payload неизвестен. QR для выдачи заказов — отдельный сценарий.
 
 ## Приватность
 35 uses-permission; AD_ID, геолокация, камера, RECORD_AUDIO, CALL_PHONE, WRITE_SETTINGS, DETECT_SCREEN_CAPTURE. Классы AppMetrica, Firebase Analytics, Adjust, Mindbox, Sentry, InAppStory, GMS, RuStore.
@@ -21,3 +21,12 @@ Data Matrix следует включить в набор форматов. Ра
 
 ## Границы проверки
 Статический анализ предоставленных APK: бинарный AndroidManifest.xml, ZIP, DEX string/type/class/method tables, выборочные invoke/const-string инструкции, при наличии нативные строки. Полный JADX/IL/Dart-декомпилятор недоступен. Приложение не запускалось, серверы не опрашивались, трафик и реальные кассовые операции не проверены. Названия классов/методов и строк не равнозначны подтверждению серверного контракта или активной функции. SDK в коде не доказывает отправку данных. Отпечатки сертификатов извлечены из v2/v3 signing block; криптографическая проверка подписей APK не выполнялась. Не публикуются секреты, ключи или персональные данные.
+
+## Повторный статический аудит
+
+[Отчёт и уровни доказательств M/C/R/H/U](../apk-audit/koshelek-apk-research.md) · [инвентарь файлов](../apk-audit/koshelek-apk-inventory.json). VersionCode совпадает с предыдущим исследованием; идентичность всех исходных APK по SHA-256 не установлена.
+
+- **C:** Ответ содержит список инструментов с отдельными code, number, status, type. BonusCardDatamatrixKt.CardDatamatrix использует generateSquareDataMatrix → BarcodeFormat.DATA_MATRIX; legacy NewBarcodeKt.NewBarcode и BarcodeKt.Barcode используют BarcodeFormat.PDF_417. Оба формата связаны непосредственно с loyalty UI.
+- **C/R:** Подтверждены отдельные состояния обновления списка и validForSeconds; резервное значение 300 с относится к прежнему анализу и не означает TTL кода. Формат — свойство представления, а не магазина. Правила офлайн-приёма не установлены.
+
+Результаты относятся к конкретным APK. Динамические тесты, серверный контракт, допуск Koshelek и кассовая работоспособность не подтверждены.

@@ -13,11 +13,11 @@ Package com.platfomni.rulybka; versionCode 11165; min API 26, target 36. Оди�
 - BarcodeResponse: data:BFFBarcode, message:String, success:boolean.
 - ui.barcode.repository.BarcodeRepositoryImpl: BFFGetBarcodeUseCase, DataStoreManager и boolean поле; отдельные coroutine clearCachedBarcode, clearLoyaltyCardNumber, observeBarcode, reloadBarcode, syncBarcodeInBackground.
 - LoyaltyHomeViewModel содержит поля BFFGetVipInfoUseCase, AccountRepository, TariffsRepository, BFFGetCardsBalanceUseCase, MindboxRepository, BarcodeRepository и StateFlow; coroutine fetchQRcode, reloadVipInfo.
-- BFFBarcodeRepository, BFFService, строка /api/barcode. Это статический кандидат API; точная привязка HTTP-аннотации к методу не восстановлена.
+- `BarcodeRepositoryImpl.observeBarcode` при доступной авторизации получает токен и вызывает GET `/api/barcode`; ответные `barcode` и `cardNumber` сохраняются отдельно в DataStore. Есть чтение сохранённого QR-значения, очистка отдельных полей и фоновая синхронизация. Это подтверждает клиентский путь и кэширование; не доказывает, что UI показывает сохранённое без сети, его свежесть или acceptance на кассе.
 - QrCodeDialogData, QrCodeState (Loading/Error/Success), activity_show_qrcode_with_error_connection.xml.
 - CardLinkingInfo, CardRegistrationInfo, CardsUserResponse, SearchByPhoneResponse; ActivateCardViewModel с checkCard/createContact/loadUser. Есть балансы, VIP, история карты, тарифы и купоны.
 
-Вывод: идентификатор карты и предъявляемый barcode разделены. Есть удалённое получение, локальное хранение и синхронизация кода; QR UI не доказывает конкретную символогию ответа. Точный TTL, алгоритм, правила офлайн и связность BFF-вызовов не подтверждены. Не считать barcode автоматически равным cardNumber.
+Вывод: идентификатор карты и предъявляемый barcode разделены. Есть удалённое получение, локальное хранение и синхронизация кода; QR UI не доказывает конкретную символогию ответа. Точный TTL, алгоритм, офлайн-пригодность сохранённого значения и кассовое принятие не подтверждены. Не считать barcode автоматически равным cardNumber.
 
 ## Приватность и зависимости
 
@@ -29,3 +29,11 @@ Package com.platfomni.rulybka; versionCode 11165; min API 26, target 36. Оди�
 
 ## Границы исследования
 Целевой статический анализ присланных APK: AndroidManifest, ZIP, DEX string/type/class/method/field tables, выборочно JavaScript или ASCII-строки нативного AOT. Не проводились запуск приложения, запросы к серверам, авторизация и кассовые операции; подписи не проверялись криптографически (извлечены отпечатки сертификатов). Наличие класса, строки, ресурса, SDK или feature flag не доказывает активацию функции. Не установленные параметры не следует подставлять в реализацию. Для интеграции проверять официально разрешённые интерфейсы и собственную тестовую учётную запись.
+
+## Повторная независимая проверка
+
+[Отчёт второй партии](../apk-audit/remaining-seven-apk-research.md) · [Инвентарь](../apk-audit/remaining-seven-apk-inventory.json). VersionCode совпадает с предыдущим исследованием; совпадение всех прежних SHA-256 не установлено.
+
+C: подтверждены observeBarcode → BFFBarcodeRepository → BFFBaseRepository.flowWithRefresh, вызов API в barcode$2, отдельные DataStoreManager.saveQrString/saveCardNumber и QrCodeState.Success. Номер и код пишутся отдельными coroutine; не утверждается атомарность или шифрование оригинала. Koshelek сохраняет согласованный snapshot одной защищённой транзакцией. TTL, формат, offline и допустимость внешнего доступа U.
+
+Смещения и методы приведены в отчёте. Динамические тесты, серверный контракт и кассовое принятие не подтверждены.
