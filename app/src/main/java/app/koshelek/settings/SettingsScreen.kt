@@ -29,12 +29,20 @@ import app.koshelek.retail.VkusVillAccount
 import app.koshelek.retail.VkusVillRepository
 import app.koshelek.retail.MagnitIdRepository
 import app.koshelek.retail.MagnitLoginCard
+import app.koshelek.retail.X5IdRepository
+import app.koshelek.retail.X5LoginCard
 import app.koshelek.wallet.CardBarcode
 import app.koshelek.wallet.CardFormat
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(repository: VkusVillRepository, magnitRepository: MagnitIdRepository, modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    repository: VkusVillRepository,
+    magnitRepository: MagnitIdRepository,
+    x5Repository: X5IdRepository,
+    x5Result: String?,
+    modifier: Modifier = Modifier,
+) {
     var phone by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
     var awaitingOtp by remember { mutableStateOf(false) }
@@ -89,6 +97,7 @@ fun SettingsScreen(repository: VkusVillRepository, magnitRepository: MagnitIdRep
             }
         }
         MagnitLoginCard(magnitRepository)
+        X5LoginCard(x5Repository, x5Result)
         Surface(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("О приложении", style = MaterialTheme.typography.titleMedium)
