@@ -2,43 +2,42 @@ package app.koshelek
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
 import app.koshelek.design.KoshelekTheme
+import app.koshelek.settings.SettingsScreen
+import app.koshelek.wallet.CardDetailsScreen
+import app.koshelek.wallet.CardEditorScreen
+import app.koshelek.wallet.CardLoadStateScreen
+import app.koshelek.wallet.ManualCardRepository
+import app.koshelek.wallet.WalletCardsState
+import app.koshelek.wallet.WalletScreen
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { KoshelekTheme { KoshelekApp() } }
+        val repository = (application as KoshelekApplication).cardRepository
+        setContent { KoshelekTheme { KoshelekApp(repository) } }
     }
 }
 
@@ -48,114 +47,90 @@ private enum class Destination(val label: String) {
 }
 
 @Composable
-private fun KoshelekApp() {
+private fun KoshelekApp(repository: ManualCardRepository) {
     var destination by rememberSaveable { mutableStateOf(Destination.Wallet) }
+    var route by rememberSaveable { mutableStateOf<String?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    val cardsFlow = remember(repository, reload) { repository.observeCards() }
+    val cardsState by cardsFlow.collectAsState(initial = WalletCardsState.Loading)
+    val cards = (cardsState as? WalletCardsState.Ready)?.cards.orEmpty()
+
+    BackHandler(enabled = route != null) { route = null }
 
     Scaffold(
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                Destination.entries.forEach { item ->
-                    NavigationBarItem(
-                        selected = destination == item,
-                        onClick = { destination = item },
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                        ),
-                        icon = {
-                            Text(
-                                if (item == Destination.Wallet) "▤" else "⚙",
-                                modifier = Modifier.clearAndSetSemantics {},
-                                fontSize = 20.sp,
-                            )
-                        },
-                        label = { Text(item.label) },
-                    )
+            if (route == null) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    Destination.entries.forEach { item ->
+                        NavigationBarItem(
+                            selected = destination == item,
+                            onClick = { destination = item },
+                            colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
+                            icon = {
+                                Text(
+                                    if (item == Destination.Wallet) "▤" else "⚙",
+                                    modifier = Modifier.clearAndSetSemantics {},
+                                    fontSize = 20.sp,
+                                )
+                            },
+                            label = { Text(item.label) },
+                        )
+                    }
                 }
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        when (destination) {
-            Destination.Wallet -> WalletScreen(Modifier.padding(padding))
-            Destination.Settings -> SettingsScreen(Modifier.padding(padding))
-        }
-    }
-}
-
-@Composable
-private fun WalletScreen(modifier: Modifier = Modifier) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 24.dp, top = 28.dp, end = 24.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        item {
-            Text("Koshelek", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(8.dp))
-            Text("Ваш кошелёк", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Карты лояльности и подключённые программы — в одном месте.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        when {
+            route == "add" -> CardEditorScreen(
+                initial = null,
+                modifier = Modifier.padding(padding),
+                onCancel = { route = null },
+                onSave = { draft ->
+                    repository.save(draft)
+                    route = null
+                },
             )
-        }
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Surface(
-                        modifier = Modifier.size(72.dp),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                            Text("▣", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                    Spacer(Modifier.height(20.dp))
-                    Text("Пока здесь пусто", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Добавленные карты появятся здесь. Подключение программ лояльности станет доступно после готовности реальных интеграций.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-    }
-}
 
-@Composable
-private fun SettingsScreen(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        Text("Настройки", style = MaterialTheme.typography.displaySmall)
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("О приложении", style = MaterialTheme.typography.titleMedium)
-                Text("Koshelek 0.1.0", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "Приложение проектируется для локального хранения. Сейчас доступен базовый экран кошелька; сохранение карт и интеграции ещё разрабатываются.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            route?.startsWith("edit:") == true -> {
+                val card = cards.firstOrNull { it.id == route?.removePrefix("edit:") }
+                if (card == null) CardLoadStateScreen(cardsState, Modifier.padding(padding), { route = null }, { reload++ })
+                else CardEditorScreen(
+                    initial = card,
+                    modifier = Modifier.padding(padding),
+                    onCancel = { route = "card:${card.id}" },
+                    onSave = { draft ->
+                        repository.save(draft)
+                        route = "card:${card.id}"
+                    },
                 )
             }
+
+            route?.startsWith("card:") == true -> {
+                val card = cards.firstOrNull { it.id == route?.removePrefix("card:") }
+                if (card == null) CardLoadStateScreen(cardsState, Modifier.padding(padding), { route = null }, { reload++ })
+                else CardDetailsScreen(
+                    card = card,
+                    modifier = Modifier.padding(padding),
+                    onBack = { route = null },
+                    onEdit = { route = "edit:${card.id}" },
+                    onDelete = {
+                        repository.delete(card.id)
+                        route = null
+                    },
+                )
+            }
+
+            destination == Destination.Wallet -> WalletScreen(
+                state = cardsState,
+                cards = cards,
+                modifier = Modifier.padding(padding),
+                onAdd = { route = "add" },
+                onOpen = { route = "card:${it.id}" },
+                onRetry = { reload++ },
+            )
+
+            else -> SettingsScreen(modifier = Modifier.padding(padding))
         }
     }
 }
