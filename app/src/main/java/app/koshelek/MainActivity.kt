@@ -37,7 +37,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val repository = (application as KoshelekApplication).cardRepository
-        setContent { KoshelekTheme { KoshelekApp(repository) } }
+        val vkusVillRepository = (application as KoshelekApplication).vkusVillRepository
+        setContent { KoshelekTheme { KoshelekApp(repository, vkusVillRepository) } }
     }
 }
 
@@ -47,7 +48,7 @@ private enum class Destination(val label: String) {
 }
 
 @Composable
-private fun KoshelekApp(repository: ManualCardRepository) {
+private fun KoshelekApp(repository: ManualCardRepository, vkusVillRepository: app.koshelek.retail.VkusVillRepository) {
     var destination by rememberSaveable { mutableStateOf(Destination.Wallet) }
     var route by rememberSaveable { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
@@ -130,7 +131,7 @@ private fun KoshelekApp(repository: ManualCardRepository) {
                 onRetry = { reload++ },
             )
 
-            else -> SettingsScreen(modifier = Modifier.padding(padding))
+            else -> SettingsScreen(vkusVillRepository, modifier = Modifier.padding(padding))
         }
     }
 }
