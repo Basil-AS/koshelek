@@ -6,6 +6,12 @@
 `ru.vkusvill.core.network.services.AuthApi` (8 обфусцированных методов a–h), `Login2Api`, `ui.screens.login.LoginFragmentV2`, `LoginCodeFragmentV2`, `LoginViewModelV2`, `LoginResponse`, `GetAccessTokenBody`, `GetAccessTokenResponse`. Присутствуют `AuthStorage`, `CardNumberInterceptor`, строки PREF_CARD_NUMBER, PREF_REFRESH_TOKEN, PREF_STORED_REFRESH_TOKEN.
 В classes3.dex `core.network.utils.authentication.Authenticator.a` содержит строку refresh-пути и имени заголовка access token, вызывает методы AuthStorage и создаёт `AuthNoLogoutException`. Это подтверждает ветку refresh и работу с хранилищем авторизации, но не доказывает способ его шифрования, контракт входа или конкретный TTL.
 
+### OTP path recheck, 03.12.2026
+
+Официальный RuStore APK 26.21.6 (versionCode 2621006), полученный 02.12.2026, SHA-256 `e40421c3aa8d7dcf56332ab57d1acc894a04b06542fe13c7fa375b8d8b05326a`. В `AuthApi.g` подтверждён `POST v1/user/otp/auth` с `OtpAuthBody`; Gson-модель содержит `phone`, `number` и nullable `captcha`. `LoginRepositoryImpl.j` создаёт эту модель из phone/number/captcha, а `VkusVillHeadersInterceptor` добавляет `User-Agent`, `X-VKUSVILL-DEVICE`, `X-VKUSVILL-SOURCE`, `X-VKUSVILL-VERSION`, `X-VKUSVILL-MODEL` и `X-VKUSVILL-VPN-ENABLED`; token-заголовки добавляются только при наличии сохранённых значений.
+
+На Honor X6 Koshelek отправил этот OTP endpoint и получил HTTP 406. Обезличенное поле `errors[0].message` в ответе: «Нет обязательных заголовков»; тип ответа — JSON. Значения заголовков и схема запроса сопоставлены с APK; отдельный недостающий заголовок сервер не назвал. Поэтому причина 406 остаётся неизвестной, OTP не подтверждён, а менять запрос наугад нельзя. Koshelek показывает очищенную серверную причину, тип ответа и request ID; тело ответа ограничено по размеру, длинные числовые последовательности скрываются.
+
 ## Касса: сканирование в обратную сторону
 Особенно важное отличие:
 - `ui.screens.camera.CameraViewModel$cashBoxQR$1/$2` и `core.common.models.camera.CashBox`.

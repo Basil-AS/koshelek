@@ -1,0 +1,46 @@
+package app.koshelek.retail
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VkusVillHttpDiagnosticsTest {
+    @Test
+    fun exposesHtmlGatewayMessageAndRequestIdWithoutLeakingPhoneNumbers() {
+        val error = formatVkusVillHttpError(
+            status = 406,
+            responseBody = "<html><title>Request rejected</title><p>Phone +79123456789</p></html>",
+            contentType = "text/html; charset=utf-8",
+            requestId = "req-123",
+        )
+
+        assertTrue(error.contains("VkusVill HTTP 406"))
+        assertTrue(error.contains("Request rejected"))
+        assertTrue(error.contains("type=text/html"))
+        assertTrue(error.contains("request=req-123"))
+        assertTrue(error.contains("[номер скрыт]"))
+        assertFalse(error.contains("+79123456789"))
+        assertFalse(error.contains("<html>"))
+    }
+
+    @Test
+    fun handlesEmptyErrorResponse() {
+        assertTrue(formatVkusVillHttpError(406, "", null, null).contains("VkusVill HTTP 406"))
+    }
+
+    @Test
+    fun usesStructuredApiMessageInsteadOfExposingRawJson() {
+        val error = formatVkusVillHttpError(
+            status = 406,
+            responseBody = """{"errors":[{"message":"hidden"}],"trace":"private"}""",
+            contentType = "application/json",
+            requestId = "req-456",
+            structuredDetail = "Нет обязательных заголовков",
+        )
+
+        assertTrue(error.contains("Нет обязательных заголовков"))
+        assertTrue(error.contains("request=req-456"))
+        assertFalse(error.contains("private"))
+        assertFalse(error.contains("hidden"))
+    }
+}

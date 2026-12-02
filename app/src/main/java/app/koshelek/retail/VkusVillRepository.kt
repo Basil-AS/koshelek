@@ -114,15 +114,33 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
             val code = connection.responseCode
             if (code == 401) throw UnauthorizedException()
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val text = stream?.bufferedReader()?.use { reader ->
+                val result = StringBuilder()
+                val buffer = CharArray(2048)
+                while (result.length < MAX_RESPONSE_CHARS) {
+                    val count = reader.read(buffer, 0, minOf(buffer.size, MAX_RESPONSE_CHARS - result.length))
+                    if (count < 0) break
+                    result.append(buffer, 0, count)
+                }
+                result.toString()
+            }.orEmpty()
             if (code !in 200..299) {
-                val detail = runCatching {
+                val structuredDetail = runCatching {
                     JSONObject(text).let { body ->
                         sequenceOf("message", "error_description", "error", "detail", "title")
-                            .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
-                    }
-                }.getOrNull().orEmpty().take(240)
-                throw IllegalStateException("VkusVill HTTP $code${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
+                            .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }
+                            ?: body.optJSONArray("errors")?.let { errors ->
+                                (0 until errors.length()).mapNotNull(errors::optJSONObject)
+                                    .asSequence().map { it.optString("message") }
+                                    .firstOrNull { it.isNotBlank() && it != "null" }
+                            }
+                    }.orEmpty()
+                }.getOrDefault("")
+                val requestId = sequenceOf("X-Request-ID", "X-Correlation-ID", "X-Trace-ID")
+                    .mapNotNull(connection::getHeaderField).firstOrNull()?.take(100)
+                throw IllegalStateException(formatVkusVillHttpError(
+                    code, text, connection.contentType, requestId, structuredDetail,
+                ))
             }
             val json = JSONObject(text)
             if (json.has("success") && json.optBoolean("success") == false) {
@@ -135,6 +153,34 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
     private class UnauthorizedException : IllegalStateException("Сессия истекла")
     private companion object {
         const val BASE = "https://mobile.vkusvill.ru/api/"
+        const val MAX_RESPONSE_CHARS = 16_384
         fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
     }
+}
+
+internal fun formatVkusVillHttpError(
+    status: Int,
+    responseBody: String,
+    contentType: String?,
+    requestId: String?,
+    structuredDetail: String = "",
+): String {
+    val bodyDetail = structuredDetail.ifBlank {
+        if (contentType.orEmpty().contains("json", ignoreCase = true)) ""
+        else if (contentType.orEmpty().contains("html", ignoreCase = true) || responseBody.contains('<')) {
+            responseBody.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
+                .replace(Regex("(?s)<[^>]*>"), " ")
+                .replace(Regex("\\s+"), " ").trim()
+        } else responseBody.trim()
+    }
+    val safeDetail = bodyDetail
+        .replace(Regex("(?<!\\d)\\+?\\d[\\d\\s().-]{6,}\\d(?!\\d)"), "[номер скрыт]")
+        .take(180)
+    val responseType = contentType?.substringBefore(';')?.take(60)
+    val diagnostics = listOfNotNull(
+        safeDetail.takeIf(String::isNotBlank),
+        responseType?.let { "type=$it" },
+        requestId?.take(100)?.let { "request=$it" },
+    ).joinToString("; ").take(320)
+    return "VkusVill HTTP $status${diagnostics.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}"
 }
