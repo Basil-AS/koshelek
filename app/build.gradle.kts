@@ -3,6 +3,7 @@ import com.github.jk1.license.filter.SpdxLicenseBundleNormalizer
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.ksp)
     alias(libs.plugins.license.report)
 }
 
@@ -17,6 +18,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -33,6 +35,14 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
+    testImplementation(kotlin("test-junit"))
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }
 
 val appRuntimeClasspaths = setOf("debugRuntimeClasspath", "releaseRuntimeClasspath")
@@ -43,6 +53,10 @@ dependencyLocking {
 
 configurations.matching { it.name in appRuntimeClasspaths }.configureEach {
     resolutionStrategy.activateDependencyLocking()
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 licenseReport {
