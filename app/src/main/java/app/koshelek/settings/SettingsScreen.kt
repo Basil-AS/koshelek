@@ -31,6 +31,8 @@ import app.koshelek.retail.MagnitIdRepository
 import app.koshelek.retail.MagnitLoginCard
 import app.koshelek.retail.X5IdRepository
 import app.koshelek.retail.X5LoginCard
+import app.koshelek.retail.LentaRepository
+import app.koshelek.retail.LentaLoginCard
 import app.koshelek.wallet.CardBarcode
 import app.koshelek.wallet.CardFormat
 import kotlinx.coroutines.launch
@@ -40,6 +42,7 @@ fun SettingsScreen(
     repository: VkusVillRepository,
     magnitRepository: MagnitIdRepository,
     x5Repository: X5IdRepository,
+    lentaRepository: LentaRepository,
     x5Result: String?,
     modifier: Modifier = Modifier,
 ) {
@@ -98,6 +101,7 @@ fun SettingsScreen(
         }
         MagnitLoginCard(magnitRepository)
         X5LoginCard(x5Repository, x5Result)
+        LentaLoginCard(lentaRepository)
         Surface(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("О приложении", style = MaterialTheme.typography.titleMedium)
