@@ -32,8 +32,7 @@ class MagnitIdRepository(private val context: Context, private val sessions: Enc
     suspend fun requestOtp(phone: String): String = withContext(Dispatchers.IO) {
         require(phone.filter(Char::isDigit).length >= 10) { "Введите номер телефона полностью" }
         val normalized = phone.filter { it.isDigit() || it == '+' }
-        val result = call("POST", "v1/auth/otp", JSONObject()
-            .put("aud", AUDIENCE).put("phone", normalized).put("captcha-token", "captcha-token").put("forceSMS", true),
+        val result = call("POST", "v1/auth/otp", JSONObject(buildMagnitOtpRequestFields(AUDIENCE, normalized)),
             extraHeaders = mapOf("auth-phone-number" to normalized))
         result.optString("attemptId").takeIf(String::isNotBlank)
             ?: throw IllegalStateException("Magnit не вернул идентификатор OTP-запроса")
@@ -210,3 +209,9 @@ internal object MagnitTotp {
         (binary.toLong() % modulus).toString().padStart(digits, '0')
     }.getOrNull()
 }
+
+internal fun buildMagnitOtpRequestFields(audience: String, phone: String): Map<String, Any> = mapOf(
+    "aud" to audience,
+    "phone" to phone,
+    "forceSMS" to true,
+)
