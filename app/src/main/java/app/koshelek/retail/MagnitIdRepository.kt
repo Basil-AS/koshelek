@@ -1,0 +1,96 @@
+package app.koshelek.retail
+
+import app.koshelek.security.EncryptedSessionStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class MagnitIdProfile(val phone: String, val name: String?)
+
+class MagnitIdRepository(private val sessions: EncryptedSessionStore) {
+    suspend fun requestOtp(phone: String): String = withContext(Dispatchers.IO) {
+        require(phone.filter(Char::isDigit).length >= 10) { "Введите номер телефона полностью" }
+        val normalized = phone.filter { it.isDigit() || it == '+' }
+        val result = call("POST", "v1/auth/otp", JSONObject()
+            .put("aud", AUDIENCE).put("phone", normalized).put("captcha-token", "captcha-token").put("forceSMS", true),
+            extraHeaders = mapOf("AUTH_PHONE_NUMBER" to normalized))
+        result.optString("attemptId").takeIf(String::isNotBlank)
+            ?: throw IllegalStateException("Magnit не вернул идентификатор OTP-запроса")
+    }
+
+    suspend fun confirmOtp(phone: String, attemptId: String, code: String): MagnitIdProfile = withContext(Dispatchers.IO) {
+        val normalized = phone.filter { it.isDigit() || it == '+' }
+        val checked = call("POST", "v1/auth/otp/check", JSONObject()
+            .put("attemptId", attemptId).put("aud", AUDIENCE).put("code", code).put("phone", normalized))
+        val magnitIdCode = checked.optString("magnitIDCode")
+        if (magnitIdCode.isBlank()) throw IllegalStateException("Magnit не подтвердил OTP")
+        val tokenResult = call("POST", "v1/auth/token", JSONObject().put("aud", AUDIENCE).put("magnitIdCode", magnitIdCode))
+        val access = tokenResult.optString("accessToken")
+        val refresh = tokenResult.optString("refreshToken")
+        if (access.isBlank() || refresh.isBlank()) throw IllegalStateException("Magnit не вернул токены сессии")
+        sessions.write(JSONObject().put("phone", normalized).put("access", access).put("refresh", refresh).toString())
+        getProfile(false)
+    }
+
+    fun isSignedIn(): Boolean = sessions.read() != null
+
+    suspend fun refreshProfile(): MagnitIdProfile = withContext(Dispatchers.IO) { getProfile(true) }
+
+    suspend fun signOut() = withContext(Dispatchers.IO) { sessions.clear() }
+
+    private fun getProfile(allowRefresh: Boolean): MagnitIdProfile {
+        val session = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в Magnit ID"))
+        val result = try { call("GET", "v1/profile", null, session.optString("access")) }
+        catch (_: UnauthorizedException) {
+            if (!allowRefresh) throw IllegalStateException("Сессия Magnit ID истекла")
+            val refreshed = call("POST", "v1/auth/token", JSONObject()
+                .put("aud", AUDIENCE).put("refreshToken", session.getString("refresh")))
+            val access = refreshed.optString("accessToken")
+            val refresh = refreshed.optString("refreshToken").ifBlank { session.getString("refresh") }
+            if (access.isBlank()) throw IllegalStateException("Magnit не обновил сессию")
+            session.put("access", access).put("refresh", refresh)
+            sessions.write(session.toString())
+            call("GET", "v1/profile", null, access)
+        }
+        return MagnitIdProfile(
+            phone = result.optString("phone").ifBlank { session.optString("phone") },
+            name = listOf(result.optString("firstName"), result.optString("lastName"))
+                .filter { it.isNotBlank() && it != "null" }.joinToString(" ").ifBlank { null },
+        )
+    }
+
+    private fun call(method: String, path: String, body: JSONObject?, access: String? = null, extraHeaders: Map<String, String> = emptyMap()): JSONObject {
+        val connection = (URL(BASE + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15000
+            readTimeout = 20000
+            setRequestProperty("Accept", "application/json")
+            extraHeaders.forEach { (key, value) -> setRequestProperty(key, value) }
+            access?.let { setRequestProperty("Authorization", "Bearer $it") }
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+        }
+        try {
+            if (body != null) connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            if (code == 401) throw UnauthorizedException()
+            val text = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val detail = runCatching { JSONObject(text).optString("message") }.getOrNull().orEmpty()
+                throw IllegalStateException("Magnit ID HTTP $code${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
+            }
+            return JSONObject(text)
+        } finally { connection.disconnect() }
+    }
+
+    private class UnauthorizedException : IllegalStateException()
+    private companion object {
+        const val BASE = "https://id.magnit.ru/"
+        const val AUDIENCE = "loyalty-mobile"
+    }
+}

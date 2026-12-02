@@ -6,12 +6,16 @@ import app.koshelek.security.AndroidCardKeyProvider
 import app.koshelek.security.ManualCardCipher
 import app.koshelek.security.EncryptedSessionStore
 import app.koshelek.retail.VkusVillRepository
+import app.koshelek.retail.MagnitIdRepository
 import app.koshelek.wallet.ManualCardRepository
 import app.koshelek.wallet.WalletDatabase
 
 class KoshelekApplication : Application() {
     val vkusVillRepository: VkusVillRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         VkusVillRepository(this, EncryptedSessionStore(this, "vkusvill"))
+    }
+    val magnitIdRepository: MagnitIdRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        MagnitIdRepository(EncryptedSessionStore(this, "magnit"))
     }
     val cardRepository: ManualCardRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val database = Room.databaseBuilder(this, WalletDatabase::class.java, "koshelek.db").build()

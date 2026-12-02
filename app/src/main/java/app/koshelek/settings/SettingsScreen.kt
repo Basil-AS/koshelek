@@ -27,12 +27,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import app.koshelek.retail.VkusVillAccount
 import app.koshelek.retail.VkusVillRepository
+import app.koshelek.retail.MagnitIdRepository
+import app.koshelek.retail.MagnitLoginCard
 import app.koshelek.wallet.CardBarcode
 import app.koshelek.wallet.CardFormat
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(repository: VkusVillRepository, modifier: Modifier = Modifier) {
+fun SettingsScreen(repository: VkusVillRepository, magnitRepository: MagnitIdRepository, modifier: Modifier = Modifier) {
     var phone by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
     var awaitingOtp by remember { mutableStateOf(false) }
@@ -86,6 +88,7 @@ fun SettingsScreen(repository: VkusVillRepository, modifier: Modifier = Modifier
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
         }
+        MagnitLoginCard(magnitRepository)
         Surface(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("О приложении", style = MaterialTheme.typography.titleMedium)
