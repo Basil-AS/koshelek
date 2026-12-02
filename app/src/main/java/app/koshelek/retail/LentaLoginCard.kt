@@ -21,9 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import app.koshelek.wallet.CardBarcode
-import app.koshelek.wallet.CardFormat
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun LentaLoginCard(repository: LentaRepository, modifier: Modifier = Modifier) {
@@ -43,8 +42,9 @@ fun LentaLoginCard(repository: LentaRepository, modifier: Modifier = Modifier) {
                 Text("Сессия Ленты сохранена на устройстве.", style = MaterialTheme.typography.bodyMedium)
                 loyaltyData?.cards?.forEach { card ->
                     Text(listOfNotNull(card.type, card.status).joinToString(" · ").ifBlank { "Карта №1" }, style = MaterialTheme.typography.titleMedium)
-                    CardBarcode(CardFormat.DATA_MATRIX, card.code)
                     Text("Номер карты: ${card.number}", style = MaterialTheme.typography.bodySmall)
+                    Text("Показ кассового кода недоступен: его формат и срок действия ещё не подтверждены.",
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 loyaltyData?.points?.let { Text("Баллы: $it") }
                 loyaltyData?.pointsToExpire?.takeIf { it > 0 }?.let { Text("Скоро сгорят: $it") }
@@ -52,17 +52,32 @@ fun LentaLoginCard(repository: LentaRepository, modifier: Modifier = Modifier) {
                     busy = true
                     runCatching { repository.refreshLoyaltyData() }
                         .onSuccess { message = "Карты и бонусный баланс обновлены" }
-                        .onFailure { message = it.message ?: "Не удалось загрузить данные Ленты" }
+                        .onFailure {
+                            if (it is CancellationException) throw it
+                            message = it.message ?: "Не удалось загрузить данные Ленты"
+                        }
                     busy = false
                 } }) { Text(if (busy) "Загрузка…" else "Обновить карту и бонусы") }
                 OutlinedButton(enabled = !busy, onClick = { scope.launch {
                     busy = true
                     runCatching { repository.refreshSession() }
                         .onSuccess { message = "Сессия Ленты обновлена" }
-                        .onFailure { message = it.message ?: "Не удалось обновить сессию" }
+                        .onFailure {
+                            if (it is CancellationException) throw it
+                            message = it.message ?: "Не удалось обновить сессию"
+                        }
                     busy = false
                 } }) { Text("Обновить сессию") }
-                OutlinedButton(enabled = !busy, onClick = { scope.launch { repository.signOut(); message = "Вы вышли из Ленты" } }) {
+                OutlinedButton(enabled = !busy, onClick = { scope.launch {
+                    busy = true
+                    runCatching { repository.signOut() }
+                        .onSuccess { awaitingCode = false; code = ""; message = "Вы вышли из Ленты" }
+                        .onFailure {
+                            if (it is CancellationException) throw it
+                            message = it.message ?: "Не удалось выйти"
+                        }
+                    busy = false
+                } }) {
                     Text("Выйти")
                 }
             } else {
@@ -71,6 +86,7 @@ fun LentaLoginCard(repository: LentaRepository, modifier: Modifier = Modifier) {
                     onValueChange = { phone = it.filter { char -> char.isDigit() || char == '+' }.take(16) },
                     label = { Text("Телефон в международном формате") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    enabled = !busy && !awaitingCode,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (awaitingCode) {
@@ -79,25 +95,35 @@ fun LentaLoginCard(repository: LentaRepository, modifier: Modifier = Modifier) {
                         onValueChange = { code = it.filter(Char::isDigit).take(8) },
                         label = { Text("Код из SMS") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        enabled = !busy,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Button(enabled = !busy, onClick = { scope.launch {
                         busy = true
                         runCatching { repository.verifyCode(phone, code) }
                             .onSuccess { awaitingCode = false; code = ""; message = "Вход в Ленту выполнен" }
-                            .onFailure { message = it.message ?: "Не удалось проверить код" }
+                            .onFailure {
+                                if (it is CancellationException) throw it
+                                message = it.message ?: "Не удалось проверить код"
+                            }
                         busy = false
                     } }) { Text("Войти") }
+                    OutlinedButton(enabled = !busy, onClick = { awaitingCode = false; code = ""; message = null }) {
+                        Text("Изменить номер")
+                    }
                 } else {
                     Button(enabled = !busy, onClick = { scope.launch {
                         busy = true
                         runCatching { repository.sendCode(phone) }
                             .onSuccess { awaitingCode = true; message = "Код отправлен Лентой" }
-                            .onFailure { message = it.message ?: "Лента не отправила код" }
+                            .onFailure {
+                                if (it is CancellationException) throw it
+                                message = it.message ?: "Лента не отправила код"
+                            }
                         busy = false
                     } }) { Text(if (busy) "Запрос…" else "Получить код") }
                 }
-                Text("OTP-проверка выполняется сервером Ленты; антифрод-поля не подменяются.", style = MaterialTheme.typography.bodySmall)
+                Text("Код отправляет Лента. Проверка входа с реальным аккаунтом ещё не завершена.", style = MaterialTheme.typography.bodySmall)
             }
             message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         }

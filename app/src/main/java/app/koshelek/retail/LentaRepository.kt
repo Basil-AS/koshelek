@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -18,19 +20,20 @@ data class LentaLoyaltyCard(val number: String, val code: String, val type: Stri
 data class LentaLoyaltyData(val cards: List<LentaLoyaltyCard>, val points: Double?, val pointsToExpire: Double?)
 
 class LentaRepository(private val sessions: EncryptedSessionStore) {
+    private val sessionMutex = Mutex()
     private val signedInState = MutableStateFlow(hasAccessToken())
     val signedIn: StateFlow<Boolean> = signedInState
     private val dataState = MutableStateFlow<LentaLoyaltyData?>(null)
     val loyaltyData: StateFlow<LentaLoyaltyData?> = dataState.asStateFlow()
 
-    suspend fun sendCode(phone: String) = withContext(Dispatchers.IO) {
+    suspend fun sendCode(phone: String) = withContext(Dispatchers.IO) { sessionMutex.withLock {
         require(phone.matches(Regex("^\\+?[0-9]{10,15}$"))) { "Введите телефон в международном формате" }
         val response = requestJson("POST", "$GATEWAY/v2/auth/code/send", body = JSONObject().put("phone", phone))
         if (!response.optBoolean("sent")) throw IllegalStateException("Лента не подтвердила отправку кода")
         response
-    }
+    } }
 
-    suspend fun verifyCode(phone: String, code: String) = withContext(Dispatchers.IO) {
+    suspend fun verifyCode(phone: String, code: String) = withContext(Dispatchers.IO) { sessionMutex.withLock {
         require(code.matches(Regex("^[0-9]{4,8}$"))) { "Проверьте код из SMS" }
         val response = requestJson("POST", "$GATEWAY/v2/auth/code/verify", body = JSONObject()
             .put("phone", phone).put("code", code))
@@ -47,9 +50,13 @@ class LentaRepository(private val sessions: EncryptedSessionStore) {
         sessions.write(saved.toString())
         signedInState.value = true
         dataState.value = null
-    }
+    } }
 
-    suspend fun refreshSession() = withContext(Dispatchers.IO) {
+    suspend fun refreshSession() = withContext(Dispatchers.IO) { sessionMutex.withLock {
+        refreshStoredSession()
+    } }
+
+    private fun refreshStoredSession() {
         val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в Ленту"))
         val refresh = saved.optString("refresh")
         if (refresh.isBlank()) throw IllegalStateException("Сессия Ленты не содержит refresh token")
@@ -63,9 +70,9 @@ class LentaRepository(private val sessions: EncryptedSessionStore) {
         signedInState.value = true
     }
 
-    suspend fun refreshLoyaltyData(): LentaLoyaltyData = withContext(Dispatchers.IO) {
-        val cardsResponse = requestJson("GET", "$GATEWAY/v1/users/bonuscards")
-        val balanceResponse = requestJson("GET", "$GATEWAY/v1/users/loyalty/bonus/balance")
+    suspend fun refreshLoyaltyData(): LentaLoyaltyData = withContext(Dispatchers.IO) { sessionMutex.withLock {
+        val cardsResponse = authenticatedGet("$GATEWAY/v1/users/bonuscards")
+        val balanceResponse = authenticatedGet("$GATEWAY/v1/users/loyalty/bonus/balance")
         val cards = cardsResponse.optJSONArray("cards") ?: JSONArray()
         val parsedCards = (0 until cards.length()).mapNotNull { index ->
             val card = cards.optJSONObject(index) ?: return@mapNotNull null
@@ -79,18 +86,29 @@ class LentaRepository(private val sessions: EncryptedSessionStore) {
                 status = card.optString("cardStatus").takeIf(String::isNotBlank),
             )
         }
-        if (parsedCards.isEmpty()) throw IllegalStateException("Лента не вернула активную карту с кодом")
+        if (parsedCards.isEmpty()) throw IllegalStateException("Лента не вернула карту с кодом")
         LentaLoyaltyData(
             cards = parsedCards,
             points = balanceResponse.takeIf { it.has("points") }?.optDouble("points"),
             pointsToExpire = balanceResponse.takeIf { it.has("pointsToExpire") }?.optDouble("pointsToExpire"),
         ).also { dataState.value = it }
-    }
+    } }
 
-    suspend fun signOut() = withContext(Dispatchers.IO) {
+    suspend fun signOut() = withContext(Dispatchers.IO) { sessionMutex.withLock {
         sessions.clear()
         signedInState.value = false
         dataState.value = null
+    } }
+
+    private fun authenticatedGet(url: String): JSONObject {
+        check(hasAccessToken()) { "Войдите в Ленту" }
+        return readWithSessionRefresh(
+            read = { requestJson("GET", url) },
+            refresh = {
+                dataState.value = null
+                refreshStoredSession()
+            },
+        )
     }
 
     private fun hasAccessToken() = runCatching {
@@ -106,6 +124,7 @@ class LentaRepository(private val sessions: EncryptedSessionStore) {
         }
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
+            instanceFollowRedirects = false
             connectTimeout = 15000
             readTimeout = 20000
             setRequestProperty("Accept", "application/json")
@@ -137,7 +156,7 @@ class LentaRepository(private val sessions: EncryptedSessionStore) {
                     val error = JSONObject(text)
                     error.optString("message").ifBlank { error.optString("error_description") }
                 }.getOrNull().orEmpty()
-                if (status == 401) throw IllegalStateException("Лента отклонила сессию (HTTP 401). Обновите сессию или войдите заново.")
+                if (status == 401) throw RetailerSessionExpiredException("Ленты")
                 throw IllegalStateException("Лента HTTP $status${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
             }
             val envelope = JSONObject(text)

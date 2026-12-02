@@ -2,6 +2,7 @@ package app.koshelek.wallet
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -26,7 +28,11 @@ fun CardBarcode(format: CardFormat, value: String, modifier: Modifier = Modifier
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Штрихкод карты",
-                modifier = Modifier.fillMaxWidth().height(180.dp).padding(20.dp),
+                filterQuality = FilterQuality.None,
+                modifier = Modifier.fillMaxWidth().padding(20.dp).then(
+                    if (format == CardFormat.QR_CODE || format == CardFormat.DATA_MATRIX) Modifier.aspectRatio(1f)
+                    else Modifier.height(140.dp),
+                ),
             )
         }
     } else {

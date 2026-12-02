@@ -23,6 +23,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifier) {
@@ -35,8 +38,14 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(repository) {
-        if (repository.isSignedIn()) runCatching { repository.refreshProfile() }
-            .onSuccess { profile = it }.onFailure { message = it.message }
+        busy = true
+        try {
+            if (withContext(Dispatchers.IO) { repository.isSignedIn() }) runCatching { repository.refreshProfile() }
+                .onSuccess { profile = it }.onFailure {
+                    if (it is CancellationException) throw it
+                    message = it.message
+                }
+        } finally { busy = false }
     }
 
     Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
@@ -44,28 +53,50 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
             Text("Магнит", style = MaterialTheme.typography.titleLarge)
             if (profile != null) {
                 Text("Magnit ID · ${profile!!.name?.let { "$it · " }.orEmpty()}${profile!!.phone}")
-                Text("Профиль получен из /v1/profile. Штрихкод и бонусный баланс этой интеграцией пока не подтверждены.", style = MaterialTheme.typography.bodySmall)
+                Text("Профиль загружен. Карта для кассы и бонусный баланс пока недоступны.", style = MaterialTheme.typography.bodySmall)
                 Button(enabled = !busy, onClick = { busy = true; scope.launch {
                     runCatching { repository.refreshProfile() }.onSuccess { profile = it; message = "Данные обновлены" }
-                        .onFailure { message = it.message }; busy = false
+                        .onFailure {
+                            if (it is CancellationException) throw it
+                            message = it.message
+                        }; busy = false
                 } }) { Text("Обновить") }
-                OutlinedButton(enabled = !busy, onClick = { scope.launch { repository.signOut(); profile = null } }) { Text("Выйти") }
+                OutlinedButton(enabled = !busy, onClick = { busy = true; scope.launch {
+                    runCatching { repository.signOut() }
+                        .onSuccess { profile = null; attemptId = null; code = ""; message = null }
+                        .onFailure {
+                            if (it is CancellationException) throw it
+                            message = it.message ?: "Не удалось выйти"
+                        }
+                    busy = false
+                } }) { Text("Выйти") }
             } else {
-                OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Телефон") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
+                OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Телефон") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true,
+                    enabled = !busy && attemptId == null)
                 if (attemptId == null) {
                     Button(enabled = !busy && phone.isNotBlank(), onClick = { busy = true; message = null; scope.launch {
                         runCatching { repository.requestOtp(phone) }.onSuccess { attemptId = it; message = "Запрос отправлен. Проверьте SMS." }
-                            .onFailure { message = it.message }; busy = false
+                            .onFailure {
+                                if (it is CancellationException) throw it
+                                message = it.message
+                            }; busy = false
                     } }) { Text("Получить код") }
                 } else {
-                    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Код из SMS") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true)
+                    OutlinedTextField(code, { code = it.filter { char -> char in '0'..'9' }.take(8) }, Modifier.fillMaxWidth(),
+                        label = { Text("Код из SMS") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true, enabled = !busy)
                     Button(enabled = !busy && code.isNotBlank(), onClick = { busy = true; message = null; scope.launch {
                         runCatching { repository.confirmOtp(phone, attemptId!!, code) }
                             .onSuccess { profile = it; attemptId = null; code = "" }
-                            .onFailure { message = it.message }; busy = false
+                            .onFailure {
+                                if (it is CancellationException) throw it
+                                message = it.message
+                            }; busy = false
                     } }) { Text("Войти") }
+                    OutlinedButton(enabled = !busy, onClick = { attemptId = null; code = ""; message = null }) { Text("Изменить номер") }
                 }
-                Text("Вход использует OTP endpoints из Magnit ID APK. Если сервер потребует антифрод-токен или challenge, приложение покажет ответ сервера и не подменит его.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Код отправляет Магнит. Проверка входа с реальным аккаунтом ещё не завершена.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (busy) CircularProgressIndicator()
             message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }

@@ -11,21 +11,24 @@ import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class VkusVillBonusEntry(val title: String, val detail: String?, val value: String?)
 data class VkusVillAccount(val phone: String, val number: String, val balance: String?, val history: List<VkusVillBonusEntry>)
 
 class VkusVillRepository(private val context: Context, private val sessions: EncryptedSessionStore) {
+    private val sessionMutex = Mutex()
     fun isSignedIn(): Boolean = sessions.read() != null
 
-    suspend fun requestOtp(phone: String) = withContext(Dispatchers.IO) {
+    suspend fun requestOtp(phone: String) = withContext(Dispatchers.IO) { sessionMutex.withLock {
         require(phone.filter(Char::isDigit).length >= 10) { "Введите номер телефона полностью" }
         request("POST", "v1/user/otp/auth", JSONObject().put("phone", phone).put("number", ""))
         Unit
-    }
+    } }
 
-    suspend fun confirmOtp(phone: String, otp: String): VkusVillAccount = withContext(Dispatchers.IO) {
+    suspend fun confirmOtp(phone: String, otp: String): VkusVillAccount = withContext(Dispatchers.IO) { sessionMutex.withLock {
         val result = request("POST", "v1/user/otp/confirm/auth", JSONObject()
             .put("phone", phone).put("is_news", 0).put("otp", otp))
         val payload = result.optJSONObject("data") ?: result
@@ -39,11 +42,11 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
         sessions.write(JSONObject().put("phone", phone).put("number", number).put("access", access)
             .put("refresh", refresh).put("token", legacyToken).toString())
         fetchAccount(false)
-    }
+    } }
 
-    suspend fun refreshAccount(): VkusVillAccount = withContext(Dispatchers.IO) { fetchAccount(true) }
+    suspend fun refreshAccount(): VkusVillAccount = withContext(Dispatchers.IO) { sessionMutex.withLock { fetchAccount(true) } }
 
-    suspend fun signOut() = withContext(Dispatchers.IO) { sessions.clear() }
+    suspend fun signOut() = withContext(Dispatchers.IO) { sessionMutex.withLock { sessions.clear() } }
 
     private fun fetchAccount(allowRefresh: Boolean): VkusVillAccount {
         val session = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в аккаунт VkusVill"))
@@ -82,6 +85,7 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
     private fun request(method: String, path: String, body: JSONObject?, access: String? = null): JSONObject {
         val connection = (URL(BASE + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
+            instanceFollowRedirects = false
             connectTimeout = 15000
             readTimeout = 20000
             setRequestProperty("Accept", "application/json")

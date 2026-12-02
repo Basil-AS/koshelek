@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -20,32 +21,76 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import app.koshelek.KoshelekApplication
+import app.koshelek.retail.LentaLoginCard
+import app.koshelek.retail.MagnitLoginCard
 import app.koshelek.retail.VkusVillAccount
 import app.koshelek.retail.VkusVillRepository
-import app.koshelek.retail.MagnitIdRepository
-import app.koshelek.retail.MagnitLoginCard
-import app.koshelek.retail.X5IdRepository
 import app.koshelek.retail.X5LoginCard
-import app.koshelek.retail.LentaRepository
-import app.koshelek.retail.LentaLoginCard
-import app.koshelek.wallet.CardBarcode
-import app.koshelek.wallet.CardFormat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(
-    repository: VkusVillRepository,
-    magnitRepository: MagnitIdRepository,
-    x5Repository: X5IdRepository,
-    lentaRepository: LentaRepository,
+    application: KoshelekApplication,
     x5Result: String?,
     modifier: Modifier = Modifier,
 ) {
+    var showConnections by rememberSaveable { mutableStateOf(false) }
+    val versionName = remember(application) {
+        application.packageManager.getPackageInfo(application.packageName, 0).versionName.orEmpty()
+    }
+    LaunchedEffect(x5Result) {
+        if (x5Result != null) showConnections = true
+    }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Настройки", style = MaterialTheme.typography.displaySmall)
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Koshelek $versionName", style = MaterialTheme.typography.titleLarge)
+                Text("Карты, добавленные вручную или камерой, доступны без интернета.")
+                Text(
+                    "Данные хранятся на этом устройстве. Перенос карт пока не поддерживается: удаление приложения удалит локальные карты.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Подключения к магазинам", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Экспериментальные функции. Вход, получение данных и работа кодов на кассе ещё проходят проверку. Для локальных карт подключение не требуется.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedButton(onClick = { showConnections = !showConnections }) {
+                    Text(if (showConnections) "Скрыть подключения" else "Открыть экспериментальные подключения")
+                }
+            }
+        }
+        // Retailer stores and network effects are not initialized by opening the wallet.
+        if (showConnections) {
+            VkusVillLoginCard(application.vkusVillRepository)
+            MagnitLoginCard(application.magnitIdRepository)
+            X5LoginCard(application.x5IdRepository, x5Result)
+            LentaLoginCard(application.lentaRepository)
+        }
+    }
+}
+
+@Composable
+private fun VkusVillLoginCard(repository: VkusVillRepository) {
     var phone by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
     var awaitingOtp by remember { mutableStateOf(false) }
@@ -53,61 +98,96 @@ fun SettingsScreen(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(repository) {
-        if (repository.isSignedIn()) runCatching { repository.refreshAccount() }
-            .onSuccess { account = it }.onFailure { message = it.message }
-    }
-
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Программы лояльности", style = MaterialTheme.typography.displaySmall)
-        Surface(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("VkusVill", style = MaterialTheme.typography.titleLarge)
-                if (account != null) {
-                    Text("Вход выполнен · ${account!!.phone}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Номер карты: ${account!!.number}", style = MaterialTheme.typography.bodyLarge)
-                    CardBarcode(CardFormat.CODE_128, account!!.number)
-                    account!!.balance?.let { Text("Бонусный баланс: $it", style = MaterialTheme.typography.headlineSmall) }
-                    if (account!!.balance == null) Text("Сервер не вернул бонусный баланс.", style = MaterialTheme.typography.bodyMedium)
-                    account!!.history.take(5).forEach { entry ->
-                        Text(entry.title, style = MaterialTheme.typography.titleSmall)
-                        entry.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        entry.value?.let { Text("Бонусы: $it", style = MaterialTheme.typography.bodyMedium) }
-                    }
-                    Text("История запрашивается за последние 3 месяца при обновлении.", style = MaterialTheme.typography.bodySmall)
-                    Button(enabled = !busy, onClick = { busy = true; scope.launch {
-                        runCatching { repository.refreshAccount() }.onSuccess { account = it; message = "Данные обновлены" }
-                            .onFailure { message = it.message ?: "Не удалось обновить" }; busy = false
-                    } }) { Text("Обновить") }
-                    OutlinedButton(enabled = !busy, onClick = { scope.launch { repository.signOut(); account = null; awaitingOtp = false; message = null } }) { Text("Выйти") }
-                } else {
-                    OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Телефон") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
-                    if (awaitingOtp) {
-                        OutlinedTextField(otp, { otp = it }, Modifier.fillMaxWidth(), label = { Text("Код из SMS") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true)
-                        Button(enabled = !busy && otp.isNotBlank(), onClick = { busy = true; message = null; scope.launch {
-                            runCatching { repository.confirmOtp(phone, otp) }.onSuccess { account = it; awaitingOtp = false; otp = "" }
-                                .onFailure { message = it.message ?: "Вход не выполнен" }; busy = false
-                        } }) { Text("Войти") }
-                    } else Button(enabled = !busy && phone.isNotBlank(), onClick = { busy = true; message = null; scope.launch {
-                        runCatching { repository.requestOtp(phone) }.onSuccess { awaitingOtp = true; message = "Запрос принят. Проверьте SMS." }
-                            .onFailure { message = it.message ?: "Не удалось запросить код" }; busy = false
-                    } }) { Text("Получить код") }
-                    Text("Код отправляет VkusVill. В приложении нет обхода CAPTCHA или защиты магазина.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val perform: (suspend () -> Unit) -> Unit = { action ->
+        if (!busy) {
+            busy = true
+            message = null
+            scope.launch {
+                try {
+                    action()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    message = error.message ?: "Не удалось выполнить запрос. Попробуйте ещё раз."
+                } finally {
+                    busy = false
                 }
-                if (busy) CircularProgressIndicator()
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
         }
-        MagnitLoginCard(magnitRepository)
-        X5LoginCard(x5Repository, x5Result)
-        LentaLoginCard(lentaRepository)
-        Surface(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("О приложении", style = MaterialTheme.typography.titleMedium)
-                Text("Koshelek 0.1.0", style = MaterialTheme.typography.bodyLarge)
-                Text("Сессии хранятся на устройстве в зашифрованном виде.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    LaunchedEffect(repository) {
+        busy = true
+        try {
+            if (withContext(Dispatchers.IO) { repository.isSignedIn() }) account = repository.refreshAccount()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            message = error.message ?: "Не удалось загрузить данные ВкусВилл"
+        } finally {
+            busy = false
+        }
+    }
+
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("ВкусВилл", style = MaterialTheme.typography.titleLarge)
+            val current = account
+            if (current != null) {
+                Text("Вход выполнен · ${current.phone}", style = MaterialTheme.typography.bodyMedium)
+                Text("Номер карты: ${current.number}", style = MaterialTheme.typography.bodyLarge)
+                Text("Номер получен. Кассовый сценарий ВкусВилл пока не подтверждён.", style = MaterialTheme.typography.bodySmall)
+                current.balance?.let { Text("Бонусный баланс: $it", style = MaterialTheme.typography.headlineSmall) }
+                if (current.balance == null) Text("Сервер не вернул бонусный баланс.")
+                current.history.take(5).forEach { entry ->
+                    Text(entry.title, style = MaterialTheme.typography.titleSmall)
+                    entry.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    entry.value?.let { Text("Бонусы: $it", style = MaterialTheme.typography.bodyMedium) }
+                }
+                Text("История за последние 3 месяца.", style = MaterialTheme.typography.bodySmall)
+                Button(enabled = !busy, onClick = { perform {
+                    account = repository.refreshAccount()
+                    message = "Данные обновлены"
+                } }) { Text("Обновить") }
+                OutlinedButton(enabled = !busy, onClick = { perform {
+                    repository.signOut()
+                    account = null
+                    awaitingOtp = false
+                    phone = ""
+                    otp = ""
+                } }) { Text("Выйти") }
+            } else {
+                OutlinedTextField(
+                    phone, { phone = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Телефон") },
+                    enabled = !busy && !awaitingOtp,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true,
+                )
+                if (awaitingOtp) {
+                    OutlinedTextField(
+                        otp, { otp = it }, Modifier.fillMaxWidth(), label = { Text("Код из SMS") },
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true,
+                    )
+                    Button(enabled = !busy && otp.isNotBlank(), onClick = { perform {
+                        account = repository.confirmOtp(phone, otp)
+                        awaitingOtp = false
+                        otp = ""
+                    } }) { Text("Войти") }
+                    OutlinedButton(enabled = !busy, onClick = { awaitingOtp = false; otp = ""; message = null }) {
+                        Text("Изменить номер или запросить новый код")
+                    }
+                } else {
+                    Button(enabled = !busy && phone.isNotBlank(), onClick = { perform {
+                        repository.requestOtp(phone)
+                        awaitingOtp = true
+                        message = "Запрос принят. Проверьте SMS."
+                    } }) { Text("Получить код") }
+                }
+                Text("Код отправляет ВкусВилл.", style = MaterialTheme.typography.bodySmall)
             }
+            if (busy) CircularProgressIndicator()
+            message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }
