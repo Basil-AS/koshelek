@@ -38,8 +38,9 @@ class MagnitIdRepository(private val context: Context, private val sessions: Enc
 
     suspend fun requestOtp(phone: String): String = withContext(Dispatchers.IO) { sessionMutex.withLock {
         val normalized = normalizePhone(phone)
-        val result = call("POST", "v1/auth/otp", JSONObject()
-            .put("aud", AUDIENCE).put("phone", normalized).put("forceSMS", true),
+        val result = call("POST", "v1/auth/otp", JSONObject().apply {
+            MagnitOtpRequestContract.body(AUDIENCE, normalized).forEach { (key, value) -> put(key, value) }
+        },
             extraHeaders = mapOf("auth-phone-number" to normalized))
         result.optString("attemptId").takeIf(String::isNotBlank)
             ?: throw IllegalStateException("Magnit не вернул идентификатор OTP-запроса")
@@ -207,4 +208,15 @@ class MagnitIdRepository(private val context: Context, private val sessions: Enc
         const val GATEWAY_BASE = "https://middle-api.magnit.ru/"
         const val AUDIENCE = "loyalty-mobile"
     }
+}
+
+internal object MagnitOtpRequestContract {
+    const val CAPTCHA_TOKEN = "captcha-token"
+
+    fun body(audience: String, phone: String): Map<String, Any> = linkedMapOf(
+        "aud" to audience,
+        "phone" to phone,
+        "captcha-token" to CAPTCHA_TOKEN,
+        "forceSMS" to true,
+    )
 }

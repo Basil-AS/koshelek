@@ -9,6 +9,14 @@
 - `ru.tander.magnit.id.session.network.TokenRepositoryImpl`, `DeviceRepositoryImpl`; `magnit_core.data.session.repository.SessionRepositoryImpl`, `DeviceIdGenerator`; `TokenPrematureExpirationUseCaseImpl`.
 Вывод: отдельно моделируются OTP, токены, устройство и сессия; точные способы доставки кода, контракт, сроки, защищённость хранилища и доступность стороннему клиенту неизвестны.
 
+### OTP request trace recheck, 03.12.2026
+
+Официальный RuStore APK 8.132.0 (versionCode 1589944), полученный 02.12.2026, SHA-256 `7f743026232c3ffd7d088fa4ae845cfc304d4bd5dd4d7a12c37764ae841925eb`; signer certificate SHA-256 `d067fde067781b17b4b8f2503182b923f29ea750f85c14f3b51c9959c6f2711a`.
+
+`MagnitIdApi.authRequestOtp` задаёт `POST /v1/auth/otp`, заголовки `auth-phone-number`, nullable `x-cfids`, nullable `x-sa-token` и тело `AuthorizationSendOTPRequest`. DTO содержит `aud`, `phone`, nullable `captcha-token`, nullable `clientName` и `forceSMS`. `MagnitIdLoginRepositoryImpl$requestOtp$2` конструирует тело с фиксированным значением `captcha-token`, `clientName=null` и `forceSMS=true`; это литерал из официального APK, не динамическая CAPTCHA. `OtpInteractorImpl` берёт `cfids` и `saToken` из `AntifraudUseCase`; `AntifraudUseCaseImpl` отдаёт FACCT-данные только при включённом `IsFacctEnabledFeature`. Значения зависят от официального антифрод-компонента и не генерируются Koshelek.
+
+На Honor X6 один запрос с полями официального DTO (включая фиксированный `captcha-token`) всё ещё вернул HTTP 400 `invalid request data`. Вызов сделан без `x-cfids`/`x-sa-token`, поскольку Koshelek не интегрирует официальный FACCT/KFP provider. Точный валидируемый атрибут сервер не назвал; этот результат не доказывает, что только антифрод-заголовки вызывают отказ. Не подделывать их и не объявлять OTP работающим.
+
 ## Карта и QR
 В `ru.tander.magnit.loyaltycard.card` присутствуют `QRInteractorImpl`, `QRCodeFormatter`, `QRData`, `QRType`, `LoyaltyCardSmartQrRepository`.
 В classes14.dex подтверждены вызовы:
