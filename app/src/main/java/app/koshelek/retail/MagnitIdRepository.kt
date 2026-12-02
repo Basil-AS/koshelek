@@ -1,5 +1,7 @@
 package app.koshelek.retail
 
+import android.content.Context
+import android.os.Build
 import app.koshelek.security.EncryptedSessionStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -9,13 +11,13 @@ import java.net.URL
 
 data class MagnitIdProfile(val phone: String, val name: String?)
 
-class MagnitIdRepository(private val sessions: EncryptedSessionStore) {
+class MagnitIdRepository(private val context: Context, private val sessions: EncryptedSessionStore) {
     suspend fun requestOtp(phone: String): String = withContext(Dispatchers.IO) {
         require(phone.filter(Char::isDigit).length >= 10) { "Введите номер телефона полностью" }
         val normalized = phone.filter { it.isDigit() || it == '+' }
         val result = call("POST", "v1/auth/otp", JSONObject()
             .put("aud", AUDIENCE).put("phone", normalized).put("captcha-token", "captcha-token").put("forceSMS", true),
-            extraHeaders = mapOf("AUTH_PHONE_NUMBER" to normalized))
+            extraHeaders = mapOf("auth-phone-number" to normalized))
         result.optString("attemptId").takeIf(String::isNotBlank)
             ?: throw IllegalStateException("Magnit не вернул идентификатор OTP-запроса")
     }
@@ -67,6 +69,10 @@ class MagnitIdRepository(private val sessions: EncryptedSessionStore) {
             connectTimeout = 15000
             readTimeout = 20000
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("x-app-version", "8.132.0")
+            setRequestProperty("x-device-id", deviceId())
+            setRequestProperty("x-device-platform", "Android")
+            setRequestProperty("x-platform-version", Build.VERSION.SDK_INT.toString())
             extraHeaders.forEach { (key, value) -> setRequestProperty(key, value) }
             access?.let { setRequestProperty("Authorization", "Bearer $it") }
             if (body != null) {
@@ -89,6 +95,11 @@ class MagnitIdRepository(private val sessions: EncryptedSessionStore) {
     }
 
     private class UnauthorizedException : IllegalStateException()
+    private fun deviceId(): String = context.getSharedPreferences("magnit_client", Context.MODE_PRIVATE).let { prefs ->
+        prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
+            check(prefs.edit().putString("device_id", it).commit())
+        }
+    }
     private companion object {
         const val BASE = "https://id.magnit.ru/"
         const val AUDIENCE = "loyalty-mobile"

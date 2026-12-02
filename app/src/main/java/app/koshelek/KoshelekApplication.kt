@@ -15,7 +15,7 @@ class KoshelekApplication : Application() {
         VkusVillRepository(this, EncryptedSessionStore(this, "vkusvill"))
     }
     val magnitIdRepository: MagnitIdRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        MagnitIdRepository(EncryptedSessionStore(this, "magnit"))
+        MagnitIdRepository(this, EncryptedSessionStore(this, "magnit"))
     }
     val cardRepository: ManualCardRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val database = Room.databaseBuilder(this, WalletDatabase::class.java, "koshelek.db").build()
