@@ -53,7 +53,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             .appendQueryParameter("redirect_uri", X5_REDIRECT_URI)
             .appendQueryParameter("response_mode", "query")
             .appendQueryParameter("scope", "offline_access")
-            .appendQueryParameter("device_id", deviceId())
+            .appendQueryParameter("device_id", X5DeviceIdEncoder.encode(deviceId()))
             .appendQueryParameter("state", state)
             .appendQueryParameter("code_challenge", challenge)
             .appendQueryParameter("code_challenge_method", "S256")
@@ -231,5 +231,22 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
         const val LOYALTY_ENDPOINT = "https://x5m.x5.ru/phygital/api/"
         const val PYATEROCHKA_ENDPOINT = "https://x5m.x5.ru/common/api/"
         const val PYATEROCHKA_CARDS_PATH = "cards/public/v1/card-list"
+    }
+}
+
+internal object X5DeviceIdEncoder {
+    private const val ENCRYPTION_KEY = "SAyzP3MvtBs3XgnLCrOxHRLeGWol3IEy" // gitleaks:allow -- Public device-ID encoding constant from the distributed X5 client, not a service credential.
+
+    fun encode(deviceId: String): String {
+        require(deviceId.isNotBlank()) { "X5 device ID is empty" }
+        val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(ENCRYPTION_KEY.toByteArray(Charsets.UTF_8), "AES"),
+        )
+        val encrypted = cipher.doFinal(deviceId.toByteArray(Charsets.UTF_8))
+        return (cipher.iv + encrypted).joinToString(separator = "") { byte ->
+            "%02x".format(byte.toInt() and 0xff)
+        }
     }
 }
