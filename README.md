@@ -4,7 +4,7 @@ Android-кошелёк для локальных карт и программ л
 
 ## Скачать и запустить
 
-**Подписанный APK ещё не опубликован.** Release `v0.1.1` проходит PR/CI; сборка и публикация должны завершиться в [GitHub Actions](https://github.com/Basil-AS/koshelek/actions/workflows/android-release.yml). После этого APK и checksum появятся в [GitHub Releases](https://github.com/Basil-AS/koshelek/releases). Минимальная версия Android — 10.
+**Подписанный APK:** [Koshelek v0.1.1](https://github.com/Basil-AS/koshelek/releases/tag/v0.1.1). В релизе приложены SHA-256 и сведения о подписи. Минимальная версия Android — 10.
 
 1. Скачать APK из конкретного опубликованного релиза и установить.
 2. На вкладке «Карты» добавить карту: название, формат и точное значение либо сканирование камерой.
