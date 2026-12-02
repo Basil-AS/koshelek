@@ -22,6 +22,8 @@ data class X5LoyaltyData(
     val barcodeTtlSeconds: Int,
 )
 
+data class PyaterochkaCardData(val number: String, val type: String?, val status: String?)
+
 class X5IdRepository(private val sessions: EncryptedSessionStore) {
     private val signedInState = MutableStateFlow(
         runCatching { JSONObject(sessions.read() ?: "{}").optString("access").isNotBlank() }.getOrDefault(false),
@@ -29,6 +31,8 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
     val signedIn: StateFlow<Boolean> = signedInState
     private val loyaltyState = MutableStateFlow<X5LoyaltyData?>(null)
     val loyalty: StateFlow<X5LoyaltyData?> = loyaltyState.asStateFlow()
+    private val pyaterochkaCardState = MutableStateFlow<PyaterochkaCardData?>(null)
+    val pyaterochkaCard: StateFlow<PyaterochkaCardData?> = pyaterochkaCardState.asStateFlow()
 
     fun authorizationUrl(): String {
         val verifier = base64Url(ByteArray(32).also(SecureRandom()::nextBytes))
@@ -73,6 +77,7 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
     suspend fun signOut() = withContext(Dispatchers.IO) {
         sessions.clear()
         loyaltyState.value = null
+        pyaterochkaCardState.value = null
         signedInState.value = false
     }
 
@@ -94,6 +99,21 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
         )
         loyaltyState.value = result
         result
+    }
+
+    suspend fun refreshPyaterochkaCard(): PyaterochkaCardData = withContext(Dispatchers.IO) {
+        val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
+        val accessToken = saved.optString("access")
+        if (accessToken.isBlank()) throw IllegalStateException("Войдите в X5 ID")
+        val cards = getPyaterochkaCards(accessToken)
+        val selected = (0 until cards.length())
+            .mapNotNull(cards::optJSONObject)
+            .firstOrNull { it.optBoolean("master") } ?: cards.optJSONObject(0)
+            ?: throw IllegalStateException("X5 не вернул карту Пятёрочки")
+        val number = selected.optString("card_number")
+        if (number.isBlank()) throw IllegalStateException("X5 не вернул номер карты Пятёрочки")
+        PyaterochkaCardData(number, selected.optString("card_type").takeIf(String::isNotBlank),
+            selected.optString("card_status").takeIf(String::isNotBlank)).also { pyaterochkaCardState.value = it }
     }
 
     suspend fun refreshSession() = withContext(Dispatchers.IO) {
@@ -131,7 +151,16 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
     }
 
     private fun getLoyaltyData(accessToken: String, path: String): JSONObject {
-        val connection = (URL("$LOYALTY_ENDPOINT$path").openConnection() as HttpURLConnection).apply {
+        return getJson(accessToken, "$LOYALTY_ENDPOINT$path")
+    }
+
+    private fun getPyaterochkaCards(accessToken: String): org.json.JSONArray {
+        val response = getJson(accessToken, "$PYATEROCHKA_ENDPOINT$PYATEROCHKA_CARDS_PATH")
+        return response.optJSONArray("cards") ?: throw IllegalStateException("X5 не вернул список карт Пятёрочки")
+    }
+
+    private fun getJson(accessToken: String, url: String): JSONObject {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15000
             readTimeout = 20000
@@ -161,5 +190,7 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
         const val AUTH_ENDPOINT = "https://id.x5.ru/auth/realms/ssox5id/protocol/openid-connect/auth"
         const val TOKEN_ENDPOINT = "https://id.x5.ru/auth/realms/ssox5id/protocol/openid-connect/token"
         const val LOYALTY_ENDPOINT = "https://x5m.x5.ru/phygital/api/"
+        const val PYATEROCHKA_ENDPOINT = "https://x5m.x5.ru/common/api/"
+        const val PYATEROCHKA_CARDS_PATH = "cards/public/v1/card-list"
     }
 }

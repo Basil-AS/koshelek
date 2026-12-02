@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 fun X5LoginCard(repository: X5IdRepository, message: String?, modifier: Modifier = Modifier) {
     val signedIn by repository.signedIn.collectAsState()
     val loyalty by repository.loyalty.collectAsState()
+    val pyaterochkaCard by repository.pyaterochkaCard.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -55,6 +56,19 @@ fun X5LoginCard(repository: X5IdRepository, message: String?, modifier: Modifier
                         .onFailure { statusMessage = it.message ?: "Не удалось загрузить карту X5" }
                     loadingCard = false
                 } }) { Text(if (loadingCard) "Загрузка…" else "Загрузить карту и бонусы") }
+                Text("Пятёрочка", style = MaterialTheme.typography.titleMedium)
+                pyaterochkaCard?.let { card ->
+                    Text(listOfNotNull(card.type, card.status).joinToString(" · ").ifBlank { "Карта X5" })
+                    Text("Номер карты: ${card.number}", style = MaterialTheme.typography.bodySmall)
+                    CardBarcode(CardFormat.CODE_128, card.number)
+                }
+                OutlinedButton(enabled = !loadingCard, onClick = { scope.launch {
+                    loadingCard = true
+                    runCatching { repository.refreshPyaterochkaCard() }
+                        .onSuccess { statusMessage = "Карта Пятёрочки обновлена" }
+                        .onFailure { statusMessage = it.message ?: "Не удалось загрузить карту Пятёрочки" }
+                    loadingCard = false
+                } }) { Text("Загрузить карту Пятёрочки") }
                 OutlinedButton(onClick = { scope.launch {
                     runCatching { repository.refreshSession() }.onSuccess { statusMessage = "Токены X5 обновлены" }
                         .onFailure { statusMessage = it.message ?: "Не удалось обновить токены" }
