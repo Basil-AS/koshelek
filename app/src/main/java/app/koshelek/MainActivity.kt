@@ -33,11 +33,28 @@ import app.koshelek.wallet.WalletScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var x5Result by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        x5Result = intent.getStringExtra(EXTRA_X5_RESULT)
         enableEdgeToEdge()
         val repository = (application as KoshelekApplication).cardRepository
-        setContent { KoshelekTheme { KoshelekApp(repository) } }
+        val vkusVillRepository = (application as KoshelekApplication).vkusVillRepository
+        val magnitRepository = (application as KoshelekApplication).magnitIdRepository
+        val x5Repository = (application as KoshelekApplication).x5IdRepository
+        setContent { KoshelekTheme { KoshelekApp(repository, vkusVillRepository, magnitRepository, x5Repository, x5Result) } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        x5Result = intent.getStringExtra(EXTRA_X5_RESULT)
+    }
+
+    companion object {
+        const val EXTRA_OPEN_SETTINGS = "open_settings"
+        const val EXTRA_X5_RESULT = "x5_result"
     }
 }
 
@@ -47,13 +64,23 @@ private enum class Destination(val label: String) {
 }
 
 @Composable
-private fun KoshelekApp(repository: ManualCardRepository) {
+private fun KoshelekApp(
+    repository: ManualCardRepository,
+    vkusVillRepository: app.koshelek.retail.VkusVillRepository,
+    magnitRepository: app.koshelek.retail.MagnitIdRepository,
+    x5Repository: app.koshelek.retail.X5IdRepository,
+    x5Result: String?,
+) {
     var destination by rememberSaveable { mutableStateOf(Destination.Wallet) }
     var route by rememberSaveable { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     val cardsFlow = remember(repository, reload) { repository.observeCards() }
     val cardsState by cardsFlow.collectAsState(initial = WalletCardsState.Loading)
     val cards = (cardsState as? WalletCardsState.Ready)?.cards.orEmpty()
+
+    androidx.compose.runtime.LaunchedEffect(x5Result) {
+        if (x5Result != null) destination = Destination.Settings
+    }
 
     BackHandler(enabled = route != null) { route = null }
 
@@ -130,7 +157,7 @@ private fun KoshelekApp(repository: ManualCardRepository) {
                 onRetry = { reload++ },
             )
 
-            else -> SettingsScreen(modifier = Modifier.padding(padding))
+            else -> SettingsScreen(vkusVillRepository, magnitRepository, x5Repository, x5Result, modifier = Modifier.padding(padding))
         }
     }
 }

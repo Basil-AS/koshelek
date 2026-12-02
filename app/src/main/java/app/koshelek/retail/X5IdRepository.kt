@@ -1,0 +1,108 @@
+package app.koshelek.retail
+
+import android.net.Uri
+import app.koshelek.security.EncryptedSessionStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+
+class X5IdRepository(private val sessions: EncryptedSessionStore) {
+    private val signedInState = MutableStateFlow(
+        runCatching { JSONObject(sessions.read() ?: "{}").optString("access").isNotBlank() }.getOrDefault(false),
+    )
+    val signedIn: StateFlow<Boolean> = signedInState
+
+    fun authorizationUrl(): String {
+        val verifier = base64Url(ByteArray(32).also(SecureRandom()::nextBytes))
+        val challenge = base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
+        val state = base64Url(ByteArray(24).also(SecureRandom()::nextBytes))
+        val saved = runCatching { JSONObject(sessions.read() ?: "{}") }.getOrDefault(JSONObject())
+        sessions.write(saved.put("pending_state", state).put("verifier", verifier).toString())
+        return Uri.parse(AUTH_ENDPOINT).buildUpon()
+            .appendQueryParameter("client_id", CLIENT_ID)
+            .appendQueryParameter("response_type", "code")
+            .appendQueryParameter("redirect_uri", REDIRECT_URI)
+            .appendQueryParameter("response_mode", "query")
+            .appendQueryParameter("scope", "openid offline_access")
+            .appendQueryParameter("state", state)
+            .appendQueryParameter("code_challenge", challenge)
+            .appendQueryParameter("code_challenge_method", "S256")
+            .build().toString()
+    }
+
+    suspend fun completeRedirect(uri: Uri): String = withContext(Dispatchers.IO) {
+        val pending = JSONObject(sessions.read() ?: throw IllegalStateException("Состояние входа X5 потеряно"))
+        val returnedState = uri.getQueryParameter("state")
+        if (returnedState.isNullOrBlank() || returnedState != pending.optString("pending_state")) {
+            throw IllegalStateException("Проверка state для X5 ID не прошла")
+        }
+        uri.getQueryParameter("error")?.let { throw IllegalStateException("X5 ID: $it") }
+        val code = uri.getQueryParameter("code")?.takeIf(String::isNotBlank)
+            ?: throw IllegalStateException("X5 ID не вернул authorization code")
+        val tokens = postForm(mapOf(
+            "grant_type" to "authorization_code", "client_id" to CLIENT_ID,
+            "redirect_uri" to REDIRECT_URI, "code" to code,
+            "code_verifier" to pending.getString("verifier"),
+        ))
+        val access = tokens.optString("access_token")
+        val refresh = tokens.optString("refresh_token")
+        if (access.isBlank() || refresh.isBlank()) throw IllegalStateException("X5 ID не вернул access/refresh tokens")
+        sessions.write(JSONObject().put("access", access).put("refresh", refresh).toString())
+        signedInState.value = true
+        "Вход выполнен. Штрихкод ещё не загружен."
+    }
+
+    suspend fun signOut() = withContext(Dispatchers.IO) { sessions.clear(); signedInState.value = false }
+
+    suspend fun refreshSession() = withContext(Dispatchers.IO) {
+        val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
+        val tokens = postForm(mapOf("grant_type" to "refresh_token", "client_id" to CLIENT_ID,
+            "refresh_token" to saved.getString("refresh")))
+        val access = tokens.optString("access_token")
+        val refresh = tokens.optString("refresh_token").ifBlank { saved.getString("refresh") }
+        if (access.isBlank()) throw IllegalStateException("X5 ID не обновил сессию")
+        sessions.write(JSONObject().put("access", access).put("refresh", refresh).toString())
+        signedInState.value = true
+    }
+
+    private fun postForm(fields: Map<String, String>): JSONObject {
+        val connection = (URL(TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 20000
+            doOutput = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
+        }
+        try {
+            val body = fields.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) {
+                val detail = runCatching { JSONObject(text).optString("error_description") }.getOrNull().orEmpty()
+                throw IllegalStateException("X5 ID HTTP $status${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
+            }
+            return JSONObject(text)
+        } finally { connection.disconnect() }
+    }
+
+    private fun base64Url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+
+    private companion object {
+        const val CLIENT_ID = "tcx_mob"
+        const val REDIRECT_URI = "x5id.tcx://oauth2redirect"
+        const val AUTH_ENDPOINT = "https://id.x5.ru/auth/realms/ssox5id/protocol/openid-connect/auth"
+        const val TOKEN_ENDPOINT = "https://id.x5.ru/auth/realms/ssox5id/protocol/openid-connect/token"
+    }
+}

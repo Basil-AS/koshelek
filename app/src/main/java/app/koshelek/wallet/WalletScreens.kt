@@ -177,16 +177,13 @@ fun CardDetailsScreen(
         item { Text(card.format.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    card.value,
-                    modifier = Modifier.padding(20.dp),
-                    style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace),
-                )
+                CardBarcode(card.format, card.value, Modifier.padding(16.dp))
             }
         }
         item {
             Text(
-                "Код показан как введён. Сканирование и штрихкод будут добавлены отдельным этапом.",
+                card.value,
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -243,6 +240,7 @@ fun CardEditorScreen(
     var formatsExpanded by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var scannerOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val valid = name.isNotBlank() && name.length <= ManualCardRepository.MAX_NAME_LENGTH &&
         value.isNotEmpty() && value.length <= ManualCardCipher.MAX_VALUE_LENGTH
@@ -254,6 +252,11 @@ fun CardEditorScreen(
     ) {
         item { TextButton(onClick = onCancel, enabled = !saving) { Text("←  Назад") } }
         item { Text(if (initial == null) "Новая карта" else "Изменить карту", style = MaterialTheme.typography.displaySmall) }
+        item {
+            OutlinedButton(onClick = { scannerOpen = true }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                Text("Сканировать штрихкод")
+            }
+        }
         item {
             OutlinedTextField(
                 value = name,
@@ -321,6 +324,18 @@ fun CardEditorScreen(
                 ) { Text(if (saving) "Сохранение…" else "Сохранить") }
             }
         }
+    }
+
+    if (scannerOpen) {
+        BarcodeScannerDialog(
+            onDismiss = { scannerOpen = false },
+            onScanned = { detectedFormat, scannedValue ->
+                format = detectedFormat
+                value = scannedValue
+                error = null
+                scannerOpen = false
+            },
+        )
     }
 }
 
