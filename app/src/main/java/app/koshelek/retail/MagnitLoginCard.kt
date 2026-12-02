@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import app.koshelek.wallet.CardBarcode
+import app.koshelek.wallet.CardFormat
 
 @Composable
 fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifier) {
@@ -35,17 +39,28 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
     var profile by remember { mutableStateOf<MagnitIdProfile?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    val loyalty by repository.loyalty.collectAsState()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(repository) {
         busy = true
         try {
-            if (withContext(Dispatchers.IO) { repository.isSignedIn() }) runCatching { repository.refreshProfile() }
-                .onSuccess { profile = it }.onFailure {
-                    if (it is CancellationException) throw it
-                    message = it.message
-                }
+            if (withContext(Dispatchers.IO) { repository.isSignedIn() }) {
+                profile = repository.refreshProfile()
+                repository.refreshLoyaltyData()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            message = error.message ?: "Не удалось загрузить данные Магнита"
         } finally { busy = false }
+    }
+
+    LaunchedEffect(loyalty?.cardNumber, loyalty?.qrPayload != null) {
+        while (loyalty?.qrPayload != null) {
+            repository.refreshQrCode()
+            delay(1_000)
+        }
     }
 
     Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
@@ -53,13 +68,25 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
             Text("Магнит", style = MaterialTheme.typography.titleLarge)
             if (profile != null) {
                 Text("Magnit ID · ${profile!!.name?.let { "$it · " }.orEmpty()}${profile!!.phone}")
-                Text("Профиль загружен. Карта для кассы и бонусный баланс пока недоступны.", style = MaterialTheme.typography.bodySmall)
+                loyalty?.let { card ->
+                    Text("Карта Магнита${card.status?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.titleMedium)
+                    card.qrPayload?.let { payload -> CardBarcode(CardFormat.QR_CODE, payload) }
+                    card.qrUnavailableReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    Text("Номер карты: ${card.cardNumber}", style = MaterialTheme.typography.bodySmall)
+                    card.points?.let { Text("Бонусы: $it") }
+                    card.expiringPoints?.takeIf { it > 0 }?.let { Text("Экспресс-баллы: $it") }
+                    card.qrSecondsRemaining?.let { Text("Динамический код обновится через $it с", style = MaterialTheme.typography.bodySmall) }
+                } ?: Text("Карта и бонусный баланс ещё не загружены.", style = MaterialTheme.typography.bodySmall)
                 Button(enabled = !busy, onClick = { busy = true; scope.launch {
-                    runCatching { repository.refreshProfile() }.onSuccess { profile = it; message = "Данные обновлены" }
-                        .onFailure {
-                            if (it is CancellationException) throw it
-                            message = it.message
-                        }; busy = false
+                    try {
+                        profile = repository.refreshProfile()
+                        repository.refreshLoyaltyData()
+                        message = "Данные карты и бонусы обновлены"
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        message = error.message ?: "Не удалось обновить данные Магнита"
+                    } finally { busy = false }
                 } }) { Text("Обновить") }
                 OutlinedButton(enabled = !busy, onClick = { busy = true; scope.launch {
                     runCatching { repository.signOut() }
@@ -88,7 +115,17 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
                         singleLine = true, enabled = !busy)
                     Button(enabled = !busy && code.isNotBlank(), onClick = { busy = true; message = null; scope.launch {
                         runCatching { repository.confirmOtp(phone, attemptId!!, code) }
-                            .onSuccess { profile = it; attemptId = null; code = "" }
+                            .onSuccess {
+                                profile = it
+                                attemptId = null
+                                code = ""
+                                runCatching { repository.refreshLoyaltyData() }
+                                    .onSuccess { message = "Вход выполнен. Данные карты загружены." }
+                                    .onFailure { error ->
+                                        if (error is CancellationException) throw error
+                                        message = "Вход выполнен, но данные карты не загружены: ${error.message.orEmpty()}"
+                                    }
+                            }
                             .onFailure {
                                 if (it is CancellationException) throw it
                                 message = it.message

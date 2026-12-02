@@ -1,5 +1,6 @@
 package app.koshelek.retail
 
+import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import app.koshelek.security.EncryptedSessionStore
@@ -28,7 +29,7 @@ data class X5LoyaltyData(
 
 data class PyaterochkaCardData(val number: String, val type: String?, val status: String?)
 
-class X5IdRepository(private val sessions: EncryptedSessionStore) {
+class X5IdRepository(private val context: Context, private val sessions: EncryptedSessionStore) {
     private val sessionMutex = Mutex()
     private val signedInState = MutableStateFlow(
         runCatching { JSONObject(sessions.read() ?: "{}").optString("access").isNotBlank() }.getOrDefault(false),
@@ -51,7 +52,8 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
             .appendQueryParameter("response_type", "code")
             .appendQueryParameter("redirect_uri", X5_REDIRECT_URI)
             .appendQueryParameter("response_mode", "query")
-            .appendQueryParameter("scope", "openid offline_access")
+            .appendQueryParameter("scope", "offline_access")
+            .appendQueryParameter("device_id", deviceId())
             .appendQueryParameter("state", state)
             .appendQueryParameter("code_challenge", challenge)
             .appendQueryParameter("code_challenge_method", "S256")
@@ -158,7 +160,10 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
-                val detail = runCatching { JSONObject(text).optString("error_description") }.getOrNull().orEmpty()
+                val detail = runCatching { JSONObject(text).let { body ->
+                    sequenceOf("error_description", "error", "message", "detail")
+                        .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                } }.getOrNull().orEmpty().take(240)
                 throw IllegalStateException("X5 ID HTTP $status${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
             }
             return JSONObject(text)
@@ -200,7 +205,10 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
-                val detail = runCatching { JSONObject(text).optString("message") }.getOrNull().orEmpty()
+                val detail = runCatching { JSONObject(text).let { body ->
+                    sequenceOf("message", "error_description", "error", "detail")
+                        .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                } }.getOrNull().orEmpty().take(240)
                 throw IllegalStateException("X5 loyalty HTTP $status${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
             }
             val envelope = JSONObject(text)
@@ -210,6 +218,11 @@ class X5IdRepository(private val sessions: EncryptedSessionStore) {
 
     private fun base64Url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+    private fun deviceId(): String = context.getSharedPreferences("x5_client", Context.MODE_PRIVATE).let { prefs ->
+        prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
+            check(prefs.edit().putString("device_id", it).commit())
+        }
+    }
 
     private companion object {
         const val CLIENT_ID = "tcx_mob"

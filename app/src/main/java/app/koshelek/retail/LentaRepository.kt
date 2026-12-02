@@ -153,9 +153,11 @@ class LentaRepository(private val sessions: EncryptedSessionStore) {
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
                 val detail = runCatching {
-                    val error = JSONObject(text)
-                    error.optString("message").ifBlank { error.optString("error_description") }
-                }.getOrNull().orEmpty()
+                    JSONObject(text).let { error ->
+                        sequenceOf("message", "error_description", "error", "detail", "title")
+                            .map { error.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                    }
+                }.getOrNull().orEmpty().take(240)
                 if (status == 401) throw RetailerSessionExpiredException("Ленты")
                 throw IllegalStateException("Лента HTTP $status${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
             }

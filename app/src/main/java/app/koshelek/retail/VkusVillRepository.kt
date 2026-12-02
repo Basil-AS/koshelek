@@ -117,8 +117,11 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
                 val detail = runCatching {
-                    JSONObject(text).let { it.optString("message").ifBlank { it.optString("error") } }
-                }.getOrNull().orEmpty()
+                    JSONObject(text).let { body ->
+                        sequenceOf("message", "error_description", "error", "detail", "title")
+                            .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                    }
+                }.getOrNull().orEmpty().take(240)
                 throw IllegalStateException("VkusVill HTTP $code${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
             }
             val json = JSONObject(text)
