@@ -102,6 +102,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
     } }
 
     suspend fun refreshLoyaltyData(): X5LoyaltyData = withContext(Dispatchers.IO) { sessionMutex.withLock {
+        ensureTcxApiIdentity()
         // These are the remote barcode and balance paths called by the original X5 loyalty client.
         // Start before the request so network and balance latency cannot extend the code's lifetime.
         val requestedAt = SystemClock.elapsedRealtime()
@@ -121,6 +122,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
     } }
 
     suspend fun refreshPyaterochkaCard(): PyaterochkaCardData = withContext(Dispatchers.IO) { sessionMutex.withLock {
+        ensureTcxApiIdentity()
         val cards = getPyaterochkaCards()
         val selected = (0 until cards.length())
             .mapNotNull(cards::optJSONObject)
@@ -134,6 +136,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
 
     suspend fun refreshSession() = withContext(Dispatchers.IO) { sessionMutex.withLock {
         refreshStoredSession()
+        ensureTcxApiIdentity()
         Unit
     } }
 
@@ -198,6 +201,65 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
         return response.optJSONArray("cards") ?: throw IllegalStateException("X5 не вернул список карт Пятёрочки")
     }
 
+    /** The official TCX client registers this device, then links the X5 ID token before loyalty calls. */
+    private fun ensureTcxApiIdentity() {
+        val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
+        val device = deviceId()
+        if (!saved.optBoolean("tcx_device_registered")) {
+            postRetailJson("$TCX_API_ENDPOINT/public/auth/device/anonymous", JSONObject()
+                .put("device", JSONObject()
+                    .put("uuid", device)
+                    .put("name", android.os.Build.MODEL)
+                    .put("os", "Android/${android.os.Build.VERSION.RELEASE}")))
+            saved.put("tcx_device_registered", true)
+        }
+        val access = saved.optString("access")
+        if (access.isBlank()) throw IllegalStateException("Войдите в X5 ID")
+        if (saved.optString("tcx_x5_access") != access) {
+            postRetailJson("$TCX_API_ENDPOINT/public/user/v2/sign-in/x5id", JSONObject()
+                .put("accessToken", access))
+            saved.put("tcx_x5_access", access)
+        }
+        sessions.write(saved.toString())
+    }
+
+    private fun postRetailJson(url: String, payload: JSONObject): JSONObject {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            instanceFollowRedirects = false
+            connectTimeout = 15000
+            readTimeout = 20000
+            doOutput = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("User-Agent", "Koshelek/${BuildConfig.VERSION_NAME} (Android)")
+            val id = deviceId()
+            setRequestProperty("X-DEVICE-ID", id)
+            setRequestProperty("X-PLATFORM", "Android/${android.os.Build.VERSION.RELEASE}")
+            setRequestProperty("X-APP-VERSION", BuildConfig.VERSION_NAME)
+            setRequestProperty("X-PACKAGE-NAME", BuildConfig.APPLICATION_ID)
+            setRequestProperty("Screen-density", context.resources.displayMetrics.density.toString())
+            setRequestProperty("X-SIGN", signRequest(url, id, "POST"))
+        }
+        try {
+            val body = payload.toString().toByteArray(Charsets.UTF_8)
+            connection.setFixedLengthStreamingMode(body.size)
+            connection.outputStream.use { it.write(body) }
+            val status = connection.responseCode
+            val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) {
+                val detail = runCatching { JSONObject(text).let { body ->
+                    sequenceOf("message", "error_description", "error", "detail")
+                        .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                } }.getOrNull().orEmpty().take(180)
+                val endpoint = URL(url).path.substringAfter("/api/customer/1.2.4142.0/").take(100)
+                throw IllegalStateException("X5 TCX API HTTP $status at $endpoint${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
+            }
+            return text.takeIf(String::isNotBlank)?.let(::JSONObject) ?: JSONObject()
+        } finally { connection.disconnect() }
+    }
+
     private fun authorizedGetJson(url: String): JSONObject {
         val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
         var access = saved.optString("access").takeIf(String::isNotBlank)
@@ -226,7 +288,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             setRequestProperty("X-APP-VERSION", BuildConfig.VERSION_NAME)
             setRequestProperty("X-PACKAGE-NAME", BuildConfig.APPLICATION_ID)
             setRequestProperty("Screen-density", context.resources.displayMetrics.density.toString())
-            setRequestProperty("X-SIGN", signRequest(url, deviceId()))
+            setRequestProperty("X-SIGN", signRequest(url, deviceId(), "GET"))
         }
         try {
             val status = connection.responseCode
@@ -246,7 +308,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
     }
 
     private fun base64Url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    private fun signRequest(url: String, deviceId: String): String {
+    private fun signRequest(url: String, deviceId: String, method: String): String {
         val key = BuildConfig.X5_REQUEST_SIGNING_SECRET.takeIf(String::isNotBlank)
             ?: throw IllegalStateException("X5 loyalty request signing is not configured in this build")
         val payload = JSONObject()
@@ -255,7 +317,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             .put("platform", "Android/${android.os.Build.VERSION.RELEASE}")
             .put("sdk_version", BuildConfig.VERSION_NAME)
             .put("request_url", url)
-            .put("request_method", "GET")
+            .put("request_method", method)
             .toString()
         val input = "${base64Url("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".toByteArray(Charsets.UTF_8))}.${base64Url(payload.toByteArray(Charsets.UTF_8))}"
         val mac = Mac.getInstance("HmacSHA256")
@@ -278,6 +340,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
         const val LOYALTY_ENDPOINT = "https://x5m.x5.ru/phygital/api/"
         const val PYATEROCHKA_ENDPOINT = "https://x5m.x5.ru/common/api/"
         const val PYATEROCHKA_CARDS_PATH = "cards/public/v1/card-list"
+        const val TCX_API_ENDPOINT = "https://api.perekrestok.ru/api/customer/1.2.4142.0"
     }
 }
 
