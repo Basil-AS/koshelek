@@ -6,6 +6,26 @@
 `ru.vkusvill.core.network.services.AuthApi` (8 обфусцированных методов a–h), `Login2Api`, `ui.screens.login.LoginFragmentV2`, `LoginCodeFragmentV2`, `LoginViewModelV2`, `LoginResponse`, `GetAccessTokenBody`, `GetAccessTokenResponse`. Присутствуют `AuthStorage`, `CardNumberInterceptor`, строки PREF_CARD_NUMBER, PREF_REFRESH_TOKEN, PREF_STORED_REFRESH_TOKEN.
 В classes3.dex `core.network.utils.authentication.Authenticator.a` содержит строку refresh-пути и имени заголовка access token, вызывает методы AuthStorage и создаёт `AuthNoLogoutException`. Это подтверждает ветку refresh и работу с хранилищем авторизации, но не доказывает способ его шифрования, контракт входа или конкретный TTL.
 
+### Гостевая карта до OTP (03.12.2026)
+
+В официальном APK `Application.onCreate` читает `DEVICE_ID` из `user_preferences`; если значения нет, генерирует UUID, сохраняет его и присваивает `VvDeviceId.id`. При запуске без телефона либо до инициализации карты `MainActivity` вызывает `MainActivityViewModel.requestCreateAnonymousCard(VvDeviceId.id)`. `UserApi` задаёт `POST guest/createAnonymousCard/` с form-urlencoded полем `device_id`. Ответ `CreateAnonymousCardResponse` содержит `number` и `token`; success-path сохраняет номер в `AppSharedPref` и токен в `SecureSharedPref`. Общий `VkusVillHeadersInterceptor` затем добавляет `X-VKUSVILL-TOKEN`, если токен есть.
+
+Этот конкретный предшествующий шаг отсутствовал в Koshelek при HTTP 406 «Нет обязательных заголовков». Клиент Koshelek теперь создаёт UUID один раз, вызывает тот же endpoint перед OTP и сохраняет гостевые номер/токен в EncryptedSessionStore. **Ещё не подтверждено:** что шаг устранит 406, что endpoint доступен стороннему клиенту, что OTP будет отправлен и что сессия пригодна для предъявления карты. После CI нужна одна проверка на Honor; при отказе не угадывать дополнительные заголовки.
+
+На Honor X6 CI debug APK PR #23 с гостевой инициализацией изменил наблюдаемый отказ с HTTP 406 на HTTP 400 `application/json`. Текущая диагностика показала request ID, но не имя endpoint и не распознанный текст причины, поэтому нельзя установить, отказала ли гостевая инициализация или OTP-запрос; SMS и вход не подтверждены. В следующей сборке к диагностике добавлены безопасный путь endpoint без query-параметров и дополнительные структурированные поля ошибки. После CI допустим один диагностический запрос; повторять его далее без нового факта не следует.
+
+`AuthApi` задаёт `POST v1/user/otp/confirm/auth` с `OtpConfirmBody(phone, name, appsflyer_parameters, is_news, number, otp)`. На штатном login path `LoginRepositoryImpl.otpConfirmAuth` передаёт `AppSharedPref.k()` как `number`, то есть сохранённый номер гостевой карты. Koshelek добавляет этот номер в confirmation body, если guest-card initialization его вернул, и явно оставляет `is_news=0`; необязательные `name`/attribution не отправляются.
+
+После CI run `47018702851` с endpoint-aware/redacted diagnostics на Honor X6 Koshelek показал «Запрос принят. Проверьте SMS» и открыл ввод SMS-кода. Это подтверждает успешный ответ OTP-запроса после guest-card initialization; фактическое получение SMS, подтверждение кода, сессия, бонусы и предъявляемый код пока не подтверждены. Код остаётся на устройстве пользователя и в чат не передаётся.
+
+`LoginRepositoryImpl.postOtpAuth` создаёт `OtpAuthBody(phone, number, captcha)`. `number` приходит из необязательного `AppSharedPref.k()` (`PREF_CARD_NUMBER`); при отсутствии сохранённой карты это `null`, который Gson опускает. Koshelek раньше посылал `number: ""`; теперь не включает поле, если значения нет. Исправленное тело проверено на Honor X6: сервер снова вернул HTTP 406 «Нет обязательных заголовков», поэтому устранение 406 и доставка SMS не подтверждены.
+
+### OTP path recheck, 03.12.2026
+
+Официальный RuStore APK 26.21.6 (versionCode 2621006), полученный 02.12.2026, SHA-256 `e40421c3aa8d7dcf56332ab57d1acc894a04b06542fe13c7fa375b8d8b05326a`. В `AuthApi.g` подтверждён `POST v1/user/otp/auth` с `OtpAuthBody`; Gson-модель содержит `phone`, `number` и nullable `captcha`. `LoginRepositoryImpl.j` создаёт эту модель из phone/number/captcha, а `VkusVillHeadersInterceptor` добавляет `User-Agent`, `X-VKUSVILL-DEVICE`, `X-VKUSVILL-SOURCE`, `X-VKUSVILL-VERSION`, `X-VKUSVILL-MODEL` и `X-VKUSVILL-VPN-ENABLED`; token-заголовки добавляются только при наличии сохранённых значений.
+
+На Honor X6 исправленное тело без optional `number` отправлено один раз; ответ — HTTP 406. Обезличенное поле `errors[0].message`: «Нет обязательных заголовков»; тип ответа — JSON, ответ также содержит request ID (его значение в репозиторий не записывается). SMS не отправлен. Известные имена заголовков и схема запроса сопоставлены со статическим APK, но сервер не указывает, какой header отсутствует; точные динамические/edge требования не установлены. Причина 406 остаётся неизвестной: не перебирать заголовки наугад и не объявлять OTP работающим. Koshelek показывает очищенную серверную причину, тип ответа и request ID; тело ограничено по размеру, длинные числовые последовательности скрываются.
+
 ## Касса: сканирование в обратную сторону
 Особенно важное отличие:
 - `ui.screens.camera.CameraViewModel$cashBoxQR$1/$2` и `core.common.models.camera.CashBox`.
