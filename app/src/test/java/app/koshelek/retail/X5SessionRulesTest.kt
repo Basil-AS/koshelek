@@ -45,6 +45,21 @@ class X5SessionRulesTest {
         assertEquals("unauthorized", x5OAuthErrorCode("not-json"))
     }
 
+    @Test
+    fun redactsArbitraryHttpErrorPayloads() {
+        val secret = "secret_access_token=do-not-show"
+        assertEquals("X5 ID HTTP 400: invalid_grant", x5SafeHttpError(
+            400, """{"error":"invalid_grant","error_description":"$secret"}""",
+        ))
+        assertEquals("X5 ID HTTP 403", x5SafeHttpError(
+            403, "<html><body>$secret</body></html>",
+        ))
+        assertEquals("X5 ID HTTP 429", x5SafeHttpError(
+            429, """{"message":"$secret","request_id":"private"}""",
+        ))
+        assertEquals("X5 ID HTTP 401: unauthorized", x5SafeHttpError(401, "not json"))
+    }
+
     private val started = 1_000L
 
     @Test
