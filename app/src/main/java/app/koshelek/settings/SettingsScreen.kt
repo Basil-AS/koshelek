@@ -35,6 +35,7 @@ import app.koshelek.retail.MagnitLoginCard
 import app.koshelek.retail.VkusVillAccount
 import app.koshelek.retail.VkusVillRepository
 import app.koshelek.retail.X5LoginCard
+import app.koshelek.wallet.WalletTransferCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -64,12 +65,13 @@ fun SettingsScreen(
                 Text("Koshelek $versionName", style = MaterialTheme.typography.titleLarge)
                 Text("Карты, добавленные вручную или камерой, доступны без интернета.")
                 Text(
-                    "Данные хранятся на этом устройстве. Перенос карт пока не поддерживается: удаление приложения удалит локальные карты.",
+                    "Карты хранятся на этом устройстве. Для переноса используйте зашифрованный архив ниже; без него удаление приложения удалит локальные карты.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+        WalletTransferCard(application.cardRepository)
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Подключения к магазинам", style = MaterialTheme.typography.titleLarge)

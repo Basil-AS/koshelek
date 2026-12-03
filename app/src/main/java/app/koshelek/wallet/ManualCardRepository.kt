@@ -3,6 +3,7 @@ package app.koshelek.wallet
 import androidx.room.withTransaction
 import app.koshelek.security.EncryptedCardPayload
 import app.koshelek.security.ManualCardCipher
+import app.koshelek.security.WalletArchive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -87,6 +88,53 @@ class ManualCardRepository(
         }
     }
 
+    suspend fun exportArchive(password: CharArray): ByteArray = withContext(Dispatchers.IO) {
+        val rows = dao.getAll()
+        val key = if (rows.isEmpty()) null else cipher.decryptionKey()
+        val cards = rows.map { row ->
+            val decoded = cipher.decryptPayload(row.id, row.createdAt, row.updatedAt, row.toEnvelope(), checkNotNull(key))
+            decoded.copy(name = row.name)
+        }
+        WalletArchive.encrypt(cards, password)
+    }
+
+    suspend fun importArchive(archive: ByteArray, password: CharArray): WalletImportResult = withContext(Dispatchers.IO) {
+        val cards = WalletArchive.decrypt(archive, password)
+        cards.forEach { card ->
+            require(card.name.isNotBlank() && card.name.length <= MAX_NAME_LENGTH) { "В архиве есть неверное название карты" }
+            require(card.value.isNotEmpty() && card.value.length <= ManualCardCipher.MAX_VALUE_LENGTH) { "В архиве есть неверный код карты" }
+            validateBarcodeValue(card.format, card.value)
+        }
+        try {
+            database.withTransaction {
+                var imported = 0
+                var skipped = 0
+                cards.forEach { card ->
+                    val payload = cipher.encryptPayload(card.id, card.format, card.value, dao.count() > 0)
+                    val result = dao.insertIfAbsent(
+                        ManualCardEntity(
+                            id = card.id,
+                            name = card.name,
+                            createdAt = card.createdAt,
+                            updatedAt = card.updatedAt,
+                            encryptedPayload = payload.toBytes(),
+                        ),
+                    )
+                    if (result == -1L) skipped++ else imported++
+                }
+                WalletImportResult(imported, skipped)
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: WalletStorageException) {
+            throw error
+        } catch (error: IllegalArgumentException) {
+            throw error
+        } catch (error: Exception) {
+            throw WalletStorageException(StorageProblem.STORAGE_UNAVAILABLE, error)
+        }
+    }
+
     private fun ManualCardEntity.toEnvelope(): EncryptedCardPayload {
         if (encryptedPayload.size < ENVELOPE_HEADER_BYTES) {
             throw WalletStorageException(StorageProblem.RECORD_UNREADABLE)
@@ -104,6 +152,8 @@ class ManualCardRepository(
     }
 
     private fun EncryptedCardPayload.toBytes(): ByteArray = byteArrayOf(version.toByte(), iv.size.toByte()) + iv + ciphertext
+
+    data class WalletImportResult(val imported: Int, val skippedExisting: Int)
 
     companion object {
         const val MAX_NAME_LENGTH = 80
