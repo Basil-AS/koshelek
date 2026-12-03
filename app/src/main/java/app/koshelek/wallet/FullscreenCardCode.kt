@@ -5,12 +5,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,33 +61,34 @@ fun FullscreenCardCode(card: ManualCard, onClose: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    card.name,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.Black,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(24.dp))
-                CardBarcode(card.format, card.value, Modifier.fillMaxWidth(), expanded = true)
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    card.value,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = Color.DarkGray,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(32.dp))
-                TextButton(onClick = onClose) {
-                    Text("Закрыть", color = Color.Black)
+            BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                val compact = maxHeight < 400.dp || maxWidth > maxHeight
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 12.dp),
+                ) {
+                    Text(
+                        card.name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Color.Black,
+                        maxLines = if (compact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    // Measure the text and close button first, then fit the intact bitmap in the remaining space.
+                    CardBarcode(card.format, card.value, Modifier.weight(1f), expanded = true)
+                    Text(
+                        card.value,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                        color = Color.DarkGray,
+                        maxLines = if (compact) 1 else 3,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    TextButton(onClick = onClose) {
+                        Text("Закрыть", color = Color.Black)
+                    }
                 }
             }
         }

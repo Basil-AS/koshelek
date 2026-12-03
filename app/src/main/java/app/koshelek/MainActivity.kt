@@ -156,6 +156,7 @@ private fun KoshelekApp(
                     card = card,
                     modifier = Modifier.padding(padding),
                     onBack = { navigateTo(null) },
+                    onSetFavorite = { favorite -> repository.setFavorite(card.id, favorite) },
                     onEdit = { navigateTo("edit:${card.id}") },
                     onDelete = {
                         repository.delete(card.id)

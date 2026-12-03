@@ -27,7 +27,7 @@ class KoshelekApplication : Application() {
     }
     val cardRepository: ManualCardRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val database = Room.databaseBuilder(this, WalletDatabase::class.java, "koshelek.db")
-            .addMigrations(WalletDatabase.MIGRATION_1_2)
+            .addMigrations(WalletDatabase.MIGRATION_1_2, WalletDatabase.MIGRATION_2_3)
             .build()
         ManualCardRepository(database, ManualCardCipher(AndroidCardKeyProvider()))
     }
