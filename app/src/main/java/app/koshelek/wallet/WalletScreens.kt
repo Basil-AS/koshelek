@@ -2,6 +2,18 @@ package app.koshelek.wallet
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,23 +67,29 @@ fun WalletScreen(
     onRetry: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val filtered = remember(cards, query) { cards.filter { it.name.contains(query, ignoreCase = true) } }
+    val filtered = remember(cards, query) {
+        cards.filter {
+            it.name.contains(query, ignoreCase = true) ||
+                RetailerBrand.fromId(it.retailerId).label.contains(query, ignoreCase = true)
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 24.dp, top = 28.dp, end = 24.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Koshelek", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(8.dp))
-            Text("Ваш кошелёк", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Ручные карты и подключённые программы лояльности.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Карты", style = MaterialTheme.typography.headlineLarge)
+                if (state is WalletCardsState.Ready) {
+                    FilledTonalButton(onClick = onAdd) { Text("＋ Добавить") }
+                }
+            }
         }
         when (state) {
             WalletCardsState.Loading -> item {
@@ -79,81 +97,68 @@ fun WalletScreen(
                     CircularProgressIndicator()
                 }
             }
-
             is WalletCardsState.Unavailable -> item { StorageErrorCard(state.reason, onRetry) }
-
             is WalletCardsState.Ready -> {
                 if (cards.isEmpty()) {
-                    item { EmptyWalletCard(onAdd) }
-                } else {
                     item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 64.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Text("Здесь пока нет карт", style = MaterialTheme.typography.titleLarge)
+                            Button(onClick = onAdd) { Text("Добавить первую карту") }
+                        }
+                    }
+                } else {
+                    if (cards.size >= 5) item {
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Поиск по названию") },
+                            placeholder = { Text("Найти карту или магазин") },
                             singleLine = true,
+                            shape = MaterialTheme.shapes.large,
                         )
                     }
-                    item { Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("Добавить карту") } }
                     if (filtered.isEmpty()) {
                         item { Text("Ничего не найдено", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else {
-                        items(filtered, key = ManualCard::id) { card -> CardListItem(card, onOpen) }
+                        items(filtered, key = ManualCard::id) { card ->
+                            val brand = RetailerBrand.fromId(card.retailerId)
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable { onOpen(card) },
+                                shape = MaterialTheme.shapes.large,
+                                tonalElevation = 1.dp,
+                                color = MaterialTheme.colorScheme.surface,
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    RetailerLogo(brand, 52.dp)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            card.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            if (brand == RetailerBrand.OTHER) card.format.label else brand.label,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.outline)
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun EmptyWalletCard(onAdd: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Surface(
-                modifier = Modifier.size(72.dp),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text("▣", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text("Пока здесь пусто", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Добавьте номер карты вручную. Подключение магазинных аккаунтов появится после готовности разрешённых интеграций.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(20.dp))
-            Button(onClick = onAdd) { Text("Добавить карту") }
-        }
-    }
-}
-
-@Composable
-private fun CardListItem(card: ManualCard, onOpen: (ManualCard) -> Unit) {
-    OutlinedButton(
-        onClick = { onOpen(card) },
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(20.dp),
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(card.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(4.dp))
-            Text(card.format.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -167,39 +172,53 @@ fun CardDetailsScreen(
     onDelete: suspend () -> Unit,
 ) {
     var confirmDelete by rememberSaveable(card.id) { mutableStateOf(false) }
+    var fullscreen by rememberSaveable(card.id) { mutableStateOf(false) }
     var deleting by remember(card.id) { mutableStateOf(false) }
     var deleteError by rememberSaveable(card.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val brand = RetailerBrand.fromId(card.retailerId)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item { TextButton(onClick = onBack) { Text("←  Все карты") } }
-        item { Text(card.name, style = MaterialTheme.typography.displaySmall) }
-        item { Text(card.format.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { TextButton(onClick = onBack) { Text("←  Карты") } }
         item {
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-                CardBarcode(card.format, card.value, Modifier.padding(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                RetailerLogo(brand, 56.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(card.name, style = MaterialTheme.typography.headlineSmall)
+                    if (brand != RetailerBrand.OTHER) {
+                        Text(brand.label, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
+        item { CardBarcode(card.format, card.value) }
         item {
             Text(
                 card.value,
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
         }
-        item { Button(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("Изменить") } }
-        item { OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Удалить карту") } }
+        item { Button(onClick = { fullscreen = true }, modifier = Modifier.fillMaxWidth()) { Text("Показать на весь экран") } }
+        item {
+            OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("Изменить карту") }
+        }
+        item { TextButton(onClick = { confirmDelete = true }) { Text("Удалить") } }
     }
 
+    if (fullscreen) FullscreenCardCode(card, onClose = { fullscreen = false })
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { if (!deleting) confirmDelete = false },
             title = { Text("Удалить карту?") },
-            text = { Text(deleteError ?: "Эту карту нельзя будет восстановить.") },
+            text = { Text(deleteError ?: "Удаление нельзя отменить.") },
             confirmButton = {
                 TextButton(
                     enabled = !deleting,
@@ -210,11 +229,11 @@ fun CardDetailsScreen(
                             try {
                                 onDelete()
                             } catch (failure: Exception) {
-                                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                                if (failure is CancellationException) throw failure
                                 deleteError = if (failure is WalletStorageException) {
                                     storageMessage(failure.problem)
                                 } else {
-                                    "Не удалось удалить карту. Запись сохранена; попробуйте ещё раз."
+                                    "Не удалось удалить карту."
                                 }
                             } finally {
                                 deleting = false
@@ -223,9 +242,7 @@ fun CardDetailsScreen(
                     },
                 ) { Text(if (deleting) "Удаление…" else "Удалить") }
             },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }, enabled = !deleting) { Text("Отмена") }
-            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }, enabled = !deleting) { Text("Отмена") } },
         )
     }
 }
