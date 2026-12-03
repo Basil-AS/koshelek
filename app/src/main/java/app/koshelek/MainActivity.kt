@@ -37,10 +37,12 @@ import app.koshelek.wallet.CardLoadStateScreen
 import app.koshelek.wallet.CardEditorViewModel
 import app.koshelek.wallet.ManualCardRepository
 import app.koshelek.wallet.WalletCardsState
+import app.koshelek.wallet.WalletExportViewModel
 import app.koshelek.wallet.WalletScreen
 
 class MainActivity : ComponentActivity() {
     internal val cardEditor by lazy { ViewModelProvider(this)[CardEditorViewModel::class.java] }
+    internal val walletExport by lazy { ViewModelProvider(this)[WalletExportViewModel::class.java] }
     private var x5Result by mutableStateOf<String?>(null)
     private var x5ResultGeneration by mutableIntStateOf(0)
 
@@ -52,7 +54,7 @@ class MainActivity : ComponentActivity() {
         val app = application as KoshelekApplication
         setContent {
             KoshelekTheme {
-                KoshelekApp(app.cardRepository, app, cardEditor, x5Result, x5ResultGeneration)
+                KoshelekApp(app.cardRepository, app, cardEditor, walletExport, x5Result, x5ResultGeneration)
             }
         }
     }
@@ -79,6 +81,7 @@ private fun KoshelekApp(
     repository: ManualCardRepository,
     application: KoshelekApplication,
     cardEditor: CardEditorViewModel,
+    walletExport: WalletExportViewModel,
     x5Result: String?,
     x5ResultGeneration: Int,
 ) {
@@ -190,7 +193,7 @@ private fun KoshelekApp(
                 onRetry = { reload++ },
             )
 
-            else -> SettingsScreen(application, x5Result, modifier = Modifier.padding(padding))
+            else -> SettingsScreen(application, x5Result, walletExport, modifier = Modifier.padding(padding))
         }
     }
 }

@@ -1,6 +1,7 @@
 package app.koshelek
 
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
@@ -14,6 +15,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class MainActivityLaunchTest {
@@ -38,6 +40,29 @@ class MainActivityLaunchTest {
             scenario.onActivity { activity ->
                 assertSame(editor, activity.cardEditor)
                 assertEquals("0001200456AbC", activity.cardEditor.barcode)
+            }
+        }
+    }
+
+    @Test
+    fun pendingExportRemainsWritableAfterActivityRecreation() {
+        val expected = "synthetic encrypted archive".encodeToByteArray()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var destination: File
+            scenario.onActivity { activity ->
+                destination = File.createTempFile("wallet-export", ".kwallet", activity.cacheDir)
+                activity.walletExport.prepare(expected.copyOf())
+            }
+            try {
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    activity.walletExport.finish(activity.contentResolver, Uri.fromFile(destination))
+                }
+                awaitUi("The pending export was not written after recreation") {
+                    destination.readBytes().contentEquals(expected)
+                }
+            } finally {
+                destination.delete()
             }
         }
     }
