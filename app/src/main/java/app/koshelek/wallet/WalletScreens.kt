@@ -247,21 +247,21 @@ fun CardDetailsScreen(
 }
 
 @Composable
-fun CardEditorScreen(
+internal fun CardEditorScreen(
     initial: ManualCard?,
+    editor: CardEditorViewModel,
     modifier: Modifier = Modifier,
     onCancel: () -> Unit,
     onSave: suspend (ManualCardDraft) -> Unit,
 ) {
     var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
-    // Never persist an unsaved barcode payload in the Activity saved-state Bundle.
-    var value by remember(initial?.id) { mutableStateOf(initial?.value.orEmpty()) }
+    val value = editor.barcode ?: initial?.value.orEmpty()
     var format by rememberSaveable(initial?.id) { mutableStateOf(initial?.format ?: CardFormat.CODE_128) }
     var retailerId by rememberSaveable(initial?.id) {
         mutableStateOf(initial?.retailerId ?: RetailerBrand.OTHER.id)
     }
     val brand = RetailerBrand.fromId(retailerId)
-    var choosingStore by remember { mutableStateOf(initial == null) }
+    var choosingStore by rememberSaveable(initial?.id) { mutableStateOf(initial == null) }
     var formatsExpanded by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -276,7 +276,7 @@ fun CardEditorScreen(
                 try {
                     val decoded = readBarcodeFromImage(context, uri)
                     format = decoded.format
-                    value = decoded.value
+                    editor.barcode = decoded.value
                     error = null
                 } catch (failure: CancellationException) {
                     throw failure
@@ -373,7 +373,7 @@ fun CardEditorScreen(
             OutlinedTextField(
                 value = value,
                 onValueChange = {
-                    value = it
+                    editor.barcode = it
                     error = if (it.length > ManualCardCipher.MAX_VALUE_LENGTH) "Слишком длинный код" else null
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -430,7 +430,7 @@ fun CardEditorScreen(
             onDismiss = { scannerOpen = false },
             onScanned = { detectedFormat, scannedValue ->
                 format = detectedFormat
-                value = scannedValue
+                editor.barcode = scannedValue
                 error = null
                 scannerOpen = false
             },
