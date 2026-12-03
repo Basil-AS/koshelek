@@ -128,7 +128,7 @@ class ManualCardRepositoryTest {
         val cards = WalletArchive.decrypt(archive, password)
         assertEquals("magnit", cards.single().retailerId)
         archive.fill(0)
-        password.fill('\\u0000')
+        password.fill('\u0000')
     }
 
     @Test
