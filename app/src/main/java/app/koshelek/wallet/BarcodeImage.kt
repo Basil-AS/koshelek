@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun CardBarcode(format: CardFormat, value: String, modifier: Modifier = Modifier) {
+fun CardBarcode(format: CardFormat, value: String, modifier: Modifier = Modifier, expanded: Boolean = false) {
     val bitmap = remember(format, value) { runCatching { createBarcode(format, value) }.getOrNull() }
     if (bitmap != null) {
         Surface(
@@ -29,9 +29,9 @@ fun CardBarcode(format: CardFormat, value: String, modifier: Modifier = Modifier
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Штрихкод карты",
                 filterQuality = FilterQuality.None,
-                modifier = Modifier.fillMaxWidth().padding(20.dp).then(
+                modifier = Modifier.fillMaxWidth().padding(if (expanded) 24.dp else 20.dp).then(
                     if (format == CardFormat.QR_CODE || format == CardFormat.DATA_MATRIX) Modifier.aspectRatio(1f)
-                    else Modifier.height(140.dp),
+                    else Modifier.height(if (expanded) 220.dp else 140.dp),
                 ),
             )
         }
