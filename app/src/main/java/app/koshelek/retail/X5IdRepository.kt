@@ -13,7 +13,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -25,8 +24,8 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
     val signedIn: StateFlow<Boolean> = signedInState
 
     suspend fun authorizationUrl(): String = withContext(Dispatchers.IO) { sessionMutex.withLock {
-        val verifier = base64Url(ByteArray(32).also(SecureRandom()::nextBytes))
-        val challenge = base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
+        val verifier = newX5PkceVerifier()
+        val challenge = x5PkceS256Challenge(verifier)
         val state = base64Url(ByteArray(24).also(SecureRandom()::nextBytes))
         val saved = JSONObject(sessions.read() ?: "{}")
         sessions.write(saved.put("pending_state", state).put("verifier", verifier)
@@ -106,11 +105,13 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             readTimeout = 20000
             doOutput = true
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
         }
         try {
             val body = fields.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val bodyBytes = body.toByteArray(Charsets.UTF_8)
+            connection.setFixedLengthStreamingMode(bodyBytes.size)
+            connection.outputStream.use { it.write(bodyBytes) }
             val status = connection.responseCode
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -120,7 +121,22 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
                     sequenceOf("error_description", "error", "message", "detail")
                         .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
                 } }.getOrNull().orEmpty().take(240)
-                throw IllegalStateException("X5 ID HTTP $status${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
+                val htmlDetail = if (detail.isBlank() && connection.contentType.orEmpty().contains("html", ignoreCase = true)) {
+                    text.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
+                        .replace(Regex("(?s)<[^>]*>"), " ")
+                        .replace(Regex("\\s+"), " ").trim().take(140)
+                } else ""
+                val responseType = connection.contentType?.substringBefore(';')?.take(60)
+                val authChallenge = connection.getHeaderField("WWW-Authenticate")?.take(100)
+                val requestId = sequenceOf("X-Request-ID", "X-Correlation-ID", "X-Trace-ID")
+                    .mapNotNull(connection::getHeaderField).firstOrNull()?.take(100)
+                val diagnostics = listOfNotNull(
+                    detail.takeIf(String::isNotBlank) ?: htmlDetail.takeIf(String::isNotBlank),
+                    responseType?.let { "type=$it" },
+                    authChallenge?.let { "auth=$it" },
+                    requestId?.let { "request=$it" },
+                ).joinToString("; ").take(260)
+                throw IllegalStateException("X5 ID HTTP $status${diagnostics.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
             }
             return JSONObject(text)
         } finally { connection.disconnect() }
