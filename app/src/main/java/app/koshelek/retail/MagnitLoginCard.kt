@@ -1,5 +1,7 @@
 package app.koshelek.retail
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +14,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,8 +34,11 @@ import kotlinx.coroutines.delay
 import app.koshelek.wallet.CardBarcode
 import app.koshelek.wallet.CardFormat
 
+private const val MAGNIT_WEB_URL = "https://my.magnit.ru/"
+
 @Composable
 fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     var phone by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var attemptId by remember { mutableStateOf<String?>(null) }
@@ -135,6 +141,12 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
                 }
                 Text("Код отправляет Магнит. Проверка входа с реальным аккаунтом ещё не завершена.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            OutlinedButton(onClick = {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MAGNIT_WEB_URL))) }
+                    .onFailure { message = it.message ?: "Не удалось открыть Магнит Онлайн" }
+            }) { Text("Открыть Магнит Онлайн") }
+            Text("Официальный сайт откроется в браузере. Вход, карта и бонусы не импортируются в Koshelek.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (busy) CircularProgressIndicator()
             message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         }
