@@ -47,6 +47,7 @@ jobs:
       - name: Build, test, and check runtime licenses
         env:
           X5_CLIENT_SECRET: ${{ secrets.X5_CLIENT_SECRET }}
+          X5_REQUEST_SIGNING_SECRET: ${{ secrets.X5_REQUEST_SIGNING_SECRET }}
         run: ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:checkLicense
       - name: Verify installable debug APK signature
         env:
