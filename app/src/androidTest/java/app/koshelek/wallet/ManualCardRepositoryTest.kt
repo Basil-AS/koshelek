@@ -114,7 +114,8 @@ class ManualCardRepositoryTest {
         val archive = repository.exportArchive(password)
 
         val targetName = "wallet-import-${UUID.randomUUID()}.db"
-        val targetDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, targetName).build()
+        val targetDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, targetName)
+            .addMigrations(WalletDatabase.MIGRATION_1_2).build()
         try {
             val targetCipher = ManualCardCipher(TestKeyProvider())
             val target = ManualCardRepository(targetDatabase, targetCipher)
@@ -164,5 +165,6 @@ class ManualCardRepositoryTest {
         override fun createKey(): SecretKey = key
     }
 
-    private fun openDatabase(): WalletDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, databaseName).build()
+    private fun openDatabase(): WalletDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, databaseName)
+        .addMigrations(WalletDatabase.MIGRATION_1_2).build()
 }
