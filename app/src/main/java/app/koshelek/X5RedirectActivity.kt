@@ -21,7 +21,6 @@ class X5RedirectActivity : ComponentActivity() {
                 error.message ?: "Вход X5 не выполнен"
             }
             startActivity(Intent(this@X5RedirectActivity, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_OPEN_SETTINGS, true)
                 .putExtra(MainActivity.EXTRA_X5_RESULT, result)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             finish()
