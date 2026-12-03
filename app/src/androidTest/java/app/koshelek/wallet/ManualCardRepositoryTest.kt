@@ -108,6 +108,53 @@ class ManualCardRepositoryTest {
     }
 
     @Test
+    fun retailerIdentitySurvivesEditsRestartAndEncryptedArchive() = runBlocking {
+        val created = repository.save(ManualCardDraft(
+            name = "Карта для магазина", format = CardFormat.QR_CODE,
+            value = "000123456", retailerId = RetailerBrand.MAGNIT.id,
+        ))
+        assertEquals("magnit", (repository.observeCards().first() as WalletCardsState.Ready).cards.single().retailerId)
+        database.close()
+        database = openDatabase()
+        val reopened = ManualCardRepository(database, ManualCardCipher(AndroidCardKeyProvider()))
+        assertEquals("magnit", (reopened.observeCards().first() as WalletCardsState.Ready).cards.single().retailerId)
+        val edited = reopened.save(ManualCardDraft(
+            id = created.id, name = "Переименованная карта", format = CardFormat.QR_CODE,
+            value = "000123456", retailerId = RetailerBrand.MAGNIT.id,
+        ))
+        assertEquals("magnit", edited.retailerId)
+        val password = "correct horse battery".toCharArray()
+        val archive = reopened.exportArchive(password)
+        val cards = WalletArchive.decrypt(archive, password)
+        assertEquals("magnit", cards.single().retailerId)
+        archive.fill(0)
+        password.fill('\\u0000')
+    }
+
+    @Test
+    fun migratesLegacyDatabaseWithoutDeletingOldCardRows() = runBlocking {
+        val legacyName = "wallet-v1-${UUID.randomUUID()}.db"
+        val payload = byteArrayOf(1, 2, 3, 4)
+        val db = context.openOrCreateDatabase(legacyName, Context.MODE_PRIVATE, null)
+        db.execSQL("CREATE TABLE IF NOT EXISTS manual_cards (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, encryptedPayload BLOB NOT NULL)")
+        db.execSQL("INSERT INTO manual_cards (id, name, createdAt, updatedAt, encryptedPayload) VALUES (?, ?, ?, ?, ?)",
+            arrayOf("legacy", "Карта", 1L, 2L, payload))
+        db.version = 1
+        db.close()
+        val upgraded = Room.databaseBuilder(context, WalletDatabase::class.java, legacyName)
+            .addMigrations(WalletDatabase.MIGRATION_1_2).build()
+        try {
+            val row = upgraded.manualCards().find("legacy")!!
+            assertEquals("Карта", row.name)
+            assertEquals(null, row.retailerId)
+            assertTrue(row.encryptedPayload.contentEquals(payload))
+        } finally {
+            upgraded.close()
+            context.deleteDatabase(legacyName)
+        }
+    }
+
+    @Test
     fun encryptedArchiveTransfersExactCardsAcrossDeviceKeysAndSkipsExistingIds() = runBlocking {
         val source = repository.save(ManualCardDraft(name = "Archive card", format = CardFormat.QR_CODE, value = "Карта 0000123"))
         val password = "correct horse battery".toCharArray()
