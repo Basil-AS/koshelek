@@ -70,15 +70,28 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
         val url = "user/bonus/history?number=${enc(number)}&date_from=${enc(from)}&date_to=${enc(to)}"
         val response = try { request("GET", url, null, session.getString("access")) }
         catch (error: UnauthorizedException) {
-            if (!allowRefresh) throw error
-            val refreshed = request("POST", "user/v1/refreshToken", JSONObject().put("refresh_token", session.getString("refresh")))
+            if (!allowRefresh) {
+                clearExpiredAuthenticatedSession(session)
+                throw error
+            }
+            val refreshed = try {
+                request("POST", "user/v1/refreshToken", JSONObject().put("refresh_token", session.getString("refresh")))
+            } catch (expired: UnauthorizedException) {
+                clearExpiredAuthenticatedSession(session)
+                throw expired
+            }
             val tokens = refreshed.optJSONObject("data") ?: refreshed
             val access = tokens.optString("access_token")
             val refresh = tokens.optString("refresh_token").ifBlank { session.getString("refresh") }
             if (access.isBlank()) throw IllegalStateException("VkusVill не обновил сессию")
             session.put("access", access).put("refresh", refresh)
             sessions.write(session.toString())
-            request("GET", url, null, access)
+            try {
+                request("GET", url, null, access)
+            } catch (expired: UnauthorizedException) {
+                clearExpiredAuthenticatedSession(session)
+                throw expired
+            }
         }
         val payload = response.optJSONObject("data") ?: response
         val total = if (payload.has("total") && !payload.isNull("total")) payload.optDouble("total").toString() else null
@@ -118,6 +131,14 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
 
     private fun anonymousCardNumber(): String? = sessions.read()?.let { raw ->
         runCatching { JSONObject(raw).optString("anonymousNumber").takeIf { it.isNotBlank() && it != "null" } }.getOrNull()
+    }
+
+    private fun clearExpiredAuthenticatedSession(session: JSONObject) {
+        val guestSession = vkusVillSessionAfterAuthExpiry(mapOf(
+            "anonymousNumber" to session.optString("anonymousNumber").takeIf { it.isNotBlank() && it != "null" },
+            "anonymousToken" to session.optString("anonymousToken").takeIf { it.isNotBlank() && it != "null" },
+        ))
+        if (guestSession.isEmpty()) sessions.clear() else sessions.write(JSONObject(guestSession).toString())
     }
 
     private fun requestForm(path: String, fields: Map<String, String>): JSONObject {
