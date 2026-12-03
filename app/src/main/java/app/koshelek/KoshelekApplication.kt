@@ -26,7 +26,9 @@ class KoshelekApplication : Application() {
         LentaRepository(EncryptedSessionStore(this, "lenta"))
     }
     val cardRepository: ManualCardRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        val database = Room.databaseBuilder(this, WalletDatabase::class.java, "koshelek.db").build()
+        val database = Room.databaseBuilder(this, WalletDatabase::class.java, "koshelek.db")
+            .addMigrations(WalletDatabase.MIGRATION_1_2)
+            .build()
         ManualCardRepository(database, ManualCardCipher(AndroidCardKeyProvider()))
     }
 }
