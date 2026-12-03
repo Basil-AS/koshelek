@@ -14,8 +14,10 @@ import kotlinx.coroutines.withContext
 internal suspend fun readBarcodeFromImage(context: Context, uri: Uri): ImportedBarcode = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        ?: throw IllegalArgumentException("Не удалось открыть выбранное изображение")
+    (resolver.openInputStream(uri) ?: throw IllegalArgumentException("Не удалось открыть выбранное изображение")).use {
+        // inJustDecodeBounds returns null by design: dimensions are in bounds.outWidth/outHeight.
+        BitmapFactory.decodeStream(it, null, bounds)
+    }
     require(bounds.outWidth in 1..16_384 && bounds.outHeight in 1..16_384) {
         "Изображение повреждено или имеет неподдерживаемый размер"
     }
