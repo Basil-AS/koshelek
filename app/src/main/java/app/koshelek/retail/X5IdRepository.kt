@@ -83,7 +83,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
         val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
         val tokens = try {
             postForm(mapOf("grant_type" to "refresh_token", "client_id" to CLIENT_ID,
-                "refresh_token" to saved.getString("refresh")))
+                "refresh_token" to saved.getString("refresh")), refreshRequest = true)
         } catch (expired: RetailerSessionExpiredException) {
             sessions.clear()
             signedInState.value = false
@@ -97,7 +97,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
         return access
     }
 
-    private fun postForm(fields: Map<String, String>): JSONObject {
+    private fun postForm(fields: Map<String, String>, refreshRequest: Boolean = false): JSONObject {
         val connection = (URL(TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             instanceFollowRedirects = false
@@ -115,7 +115,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             val status = connection.responseCode
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (status == 401) throw RetailerSessionExpiredException("X5 ID")
+            if (status == 401) throw x5UnauthorizedException(refreshRequest, text)
             if (status !in 200..299) {
                 val detail = runCatching { JSONObject(text).let { body ->
                     sequenceOf("error_description", "error", "message", "detail")
@@ -157,6 +157,22 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
         const val TOKEN_ENDPOINT = "https://id.x5.ru/auth/realms/ssox5id/protocol/openid-connect/token"
     }
 }
+
+internal fun x5UnauthorizedException(refreshRequest: Boolean, responseBody: String): IllegalStateException =
+    if (refreshRequest) RetailerSessionExpiredException("X5 ID")
+    else IllegalStateException("X5 ID HTTP 401: ${x5OAuthErrorCode(responseBody)}")
+
+/** OAuth error values are protocol identifiers; descriptions can contain server data or credentials. */
+internal fun x5OAuthErrorCode(responseBody: String): String {
+    val error = Regex("\"error\"\\s*:\\s*\"([a-z_]+)\"")
+        .find(responseBody)?.groupValues?.getOrNull(1).orEmpty()
+    return error.takeIf { it in X5_OAUTH_ERROR_CODES } ?: "unauthorized"
+}
+
+private val X5_OAUTH_ERROR_CODES = setOf(
+    "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client",
+    "unsupported_grant_type", "invalid_scope", "server_error", "temporarily_unavailable",
+)
 
 internal object X5DeviceIdEncoder {
     private const val ENCRYPTION_KEY = "SAyzP3MvtBs3XgnLCrOxHRLeGWol3IEy" // gitleaks:allow -- Public device-ID encoding constant from the distributed X5 client, not a service credential.
