@@ -15,6 +15,8 @@
 
 `MagnitIdApi.authRequestOtp` задаёт `POST /v1/auth/otp`, заголовки `auth-phone-number`, nullable `x-cfids`, nullable `x-sa-token` и тело `AuthorizationSendOTPRequest`. DTO содержит `aud`, `phone`, nullable `captcha-token`, nullable `clientName` и `forceSMS`. `MagnitIdLoginRepositoryImpl$requestOtp$2` конструирует тело с фиксированным значением `captcha-token`, `clientName=null` и `forceSMS=true`; это литерал из официального APK, не динамическая CAPTCHA. `OtpInteractorImpl` берёт `cfids` и `saToken` из `AntifraudUseCase`; `AntifraudUseCaseImpl` отдаёт FACCT-данные только при включённом `IsFacctEnabledFeature`. Значения зависят от официального антифрод-компонента и не генерируются Koshelek.
 
+Точечная декомпиляция официального APK 8.132.0 подтвердила условный lifecycle: `AntifraudUseCaseImpl.init()` при активном `is_facct_enabled_android` запускает `FacctUseCase.init()` и `KfpUseCase`; при выключенном флаге `c()` возвращает `null`. При включённом флаге OTP получает три значения из FACCT provider, а не вычисляет их из телефона/обычного device ID. Feature flag и выдачу этих значений определяет официальный runtime/backend; результат в аккаунте пользователя не установлен. Это не обосновывает отправку фиктивных заголовков и не даёт безопасного обходного способа.
+
 На Honor X6 один запрос с полями официального DTO (включая фиксированный `captcha-token`) всё ещё вернул HTTP 400 `invalid request data`. Вызов сделан без `x-cfids`/`x-sa-token`, поскольку Koshelek не интегрирует официальный FACCT/KFP provider. Точный валидируемый атрибут сервер не назвал; этот результат не доказывает, что только антифрод-заголовки вызывают отказ. Не подделывать их и не объявлять OTP работающим.
 
 ## Карта и QR
