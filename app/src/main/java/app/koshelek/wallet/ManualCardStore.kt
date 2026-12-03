@@ -24,6 +24,9 @@ data class ManualCardEntity(
 @Dao
 interface ManualCardDao {
     @Query("SELECT * FROM manual_cards ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getAll(): List<ManualCardEntity>
+
+    @Query("SELECT * FROM manual_cards ORDER BY name COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<ManualCardEntity>>
 
     @Query("SELECT COUNT(*) FROM manual_cards")
@@ -34,6 +37,9 @@ interface ManualCardDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(card: ManualCardEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(card: ManualCardEntity): Long
 
     @Query("DELETE FROM manual_cards WHERE id = :id")
     suspend fun delete(id: String)

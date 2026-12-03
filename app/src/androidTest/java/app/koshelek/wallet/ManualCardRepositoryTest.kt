@@ -5,7 +5,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.koshelek.security.AndroidCardKeyProvider
+import app.koshelek.security.CardKeyProvider
 import app.koshelek.security.ManualCardCipher
+import app.koshelek.security.WalletArchive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -17,6 +19,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
 
 @RunWith(AndroidJUnit4::class)
 class ManualCardRepositoryTest {
@@ -101,6 +105,63 @@ class ManualCardRepositoryTest {
         assertTrue(rejectedEdit.exceptionOrNull() is IllegalArgumentException)
         val restored = (repository.observeCards().first() as WalletCardsState.Ready).cards.single()
         assertEquals(created, restored)
+    }
+
+    @Test
+    fun encryptedArchiveTransfersExactCardsAcrossDeviceKeysAndSkipsExistingIds() = runBlocking {
+        val source = repository.save(ManualCardDraft(name = "Archive card", format = CardFormat.QR_CODE, value = "Карта 0000123"))
+        val password = "correct horse battery".toCharArray()
+        val archive = repository.exportArchive(password)
+
+        val targetName = "wallet-import-${UUID.randomUUID()}.db"
+        val targetDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, targetName).build()
+        try {
+            val targetCipher = ManualCardCipher(TestKeyProvider())
+            val target = ManualCardRepository(targetDatabase, targetCipher)
+            val imported = target.importArchive(archive, password)
+            assertEquals(1, imported.imported)
+            assertEquals(0, imported.skippedExisting)
+            assertEquals(source, (target.observeCards().first() as WalletCardsState.Ready).cards.single())
+
+            val repeated = target.importArchive(archive, password)
+            assertEquals(0, repeated.imported)
+            assertEquals(1, repeated.skippedExisting)
+            assertEquals(source, (target.observeCards().first() as WalletCardsState.Ready).cards.single())
+
+            target.save(ManualCardDraft(source.id, "Keep this edit", CardFormat.CODE_128, "different-code"))
+            val afterExistingIdCollision = target.importArchive(archive, password)
+            assertEquals(0, afterExistingIdCollision.imported)
+            assertEquals(1, afterExistingIdCollision.skippedExisting)
+            val kept = (target.observeCards().first() as WalletCardsState.Ready).cards.single()
+            assertEquals("Keep this edit", kept.name)
+            assertEquals("different-code", kept.value)
+        } finally {
+            targetDatabase.close()
+            context.deleteDatabase(targetName)
+            archive.fill(0)
+            password.fill('\u0000')
+        }
+    }
+
+    @Test
+    fun invalidArchiveCardDoesNotPartiallyImport() = runBlocking {
+        val archive = WalletArchive.encrypt(
+            listOf(
+                ManualCard(UUID.randomUUID().toString(), "Valid", CardFormat.QR_CODE, "ok", 1, 2),
+                ManualCard(UUID.randomUUID().toString(), "Invalid", CardFormat.CODE_128, "кириллица", 1, 2),
+            ),
+            "correct horse battery".toCharArray(),
+        )
+
+        assertTrue(runCatching { repository.importArchive(archive, "correct horse battery".toCharArray()) }.isFailure)
+        assertEquals(0, database.manualCards().count())
+        archive.fill(0)
+    }
+
+    private class TestKeyProvider : CardKeyProvider {
+        private val key: SecretKey = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
+        override fun existingKey(): SecretKey = key
+        override fun createKey(): SecretKey = key
     }
 
     private fun openDatabase(): WalletDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, databaseName).build()
