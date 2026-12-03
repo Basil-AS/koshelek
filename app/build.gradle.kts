@@ -12,6 +12,8 @@ val signingStoreFile = providers.environmentVariable("ANDROID_SIGNING_KEYSTORE_P
 val signingStorePassword = providers.environmentVariable("ANDROID_SIGNING_STORE_PASSWORD").orNull
 val signingKeyAlias = providers.environmentVariable("ANDROID_SIGNING_KEY_ALIAS").orNull
 val signingKeyPassword = providers.environmentVariable("ANDROID_SIGNING_KEY_PASSWORD").orNull
+val ciDebugSigningStoreFile = providers.environmentVariable("ANDROID_CI_DEBUG_KEYSTORE_PATH").orNull
+val hasCiDebugSigning = !ciDebugSigningStoreFile.isNullOrBlank()
 val hasReleaseSigning = listOf(signingStoreFile, signingStorePassword, signingKeyAlias, signingKeyPassword)
     .all { !it.isNullOrBlank() }
 val releaseVersion = Properties().apply {
@@ -48,6 +50,15 @@ android {
     }
 
     signingConfigs {
+        create("ciDebug") {
+            if (hasCiDebugSigning) {
+                storeFile = file(ciDebugSigningStoreFile!!)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                storeType = "PKCS12"
+            }
+        }
         create("release") {
             if (hasReleaseSigning) {
                 storeFile = file(signingStoreFile!!)
@@ -59,6 +70,9 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            if (hasCiDebugSigning) signingConfig = signingConfigs.getByName("ciDebug")
+        }
         getByName("release") {
             isMinifyEnabled = false
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
