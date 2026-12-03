@@ -17,9 +17,6 @@ val hasCiDebugSigning = !ciDebugSigningStoreFile.isNullOrBlank()
 val x5ClientSecret = providers.environmentVariable("X5_CLIENT_SECRET").orNull
     ?: providers.gradleProperty("X5_CLIENT_SECRET").orNull.orEmpty()
 val escapedX5ClientSecret = x5ClientSecret.replace("\\", "\\\\").replace("\"", "\\\"")
-val x5RequestSigningSecret = providers.environmentVariable("X5_REQUEST_SIGNING_SECRET").orNull
-    ?: providers.gradleProperty("X5_REQUEST_SIGNING_SECRET").orNull.orEmpty()
-val escapedX5RequestSigningSecret = x5RequestSigningSecret.replace("\\", "\\\\").replace("\"", "\\\"")
 val hasReleaseSigning = listOf(signingStoreFile, signingStorePassword, signingKeyAlias, signingKeyPassword)
     .all { !it.isNullOrBlank() }
 val releaseVersion = Properties().apply {
@@ -45,7 +42,6 @@ android {
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "X5_CLIENT_SECRET", "\"$escapedX5ClientSecret\"")
-        buildConfigField("String", "X5_REQUEST_SIGNING_SECRET", "\"$escapedX5RequestSigningSecret\"")
     }
 
     buildFeatures {

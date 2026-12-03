@@ -48,4 +48,26 @@ class VkusVillOtpRulesTest {
     fun omitsGuestCardNumberWhenItWasNotCreated() {
         assertNull(vkusVillOtpConfirmPayload("+79990000000", "123456", null).number)
     }
+
+    @Test
+    fun keepsOnlyGuestCardMaterialWhenTheAuthenticatedSessionExpires() {
+        val retained = vkusVillSessionAfterAuthExpiry(mapOf(
+            "anonymousNumber" to "guest-card",
+            "anonymousToken" to "guest-token",
+            "phone" to "private-phone",
+            "number" to "account-card",
+            "access" to "access-secret",
+            "refresh" to "refresh-secret",
+            "token" to "legacy-token",
+        ))
+
+        assertEquals(mapOf("anonymousNumber" to "guest-card", "anonymousToken" to "guest-token"), retained)
+    }
+
+    @Test
+    fun clearsEverythingWhenThereIsNoGuestCardToPreserve() {
+        assertEquals(emptyMap<String, String>(), vkusVillSessionAfterAuthExpiry(mapOf(
+            "phone" to "private-phone", "access" to "access-secret", "refresh" to "refresh-secret",
+        )))
+    }
 }
