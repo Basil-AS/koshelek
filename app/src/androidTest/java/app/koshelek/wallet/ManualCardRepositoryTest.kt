@@ -18,6 +18,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.nio.ByteBuffer
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
 import java.util.UUID
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
@@ -187,6 +194,50 @@ class ManualCardRepositoryTest {
             targetDatabase.close()
             context.deleteDatabase(targetName)
             archive.fill(0)
+            password.fill('\u0000')
+        }
+    }
+
+    @Test
+    fun legacyV1EncryptedArchiveStillImports() {
+        val password = "correct horse battery".toCharArray()
+        val salt = ByteArray(16) { (it + 1).toByte() }
+        val iv = ByteArray(12) { (it + 20).toByte() }
+        val header = ByteBuffer.allocate(44)
+            .put("KOSHWLT1".toByteArray(Charsets.US_ASCII))
+            .putInt(1).putInt(210_000).put(salt).put(iv).array()
+        val plaintext = ByteArrayOutputStream().also { raw ->
+            DataOutputStream(raw).use { output ->
+                fun field(value: String) {
+                    val bytes = value.toByteArray(Charsets.UTF_8)
+                    output.writeInt(bytes.size)
+                    output.write(bytes)
+                }
+                output.writeInt(1)
+                field("legacy-id")
+                field("Моя старая карта")
+                field("QR_CODE")
+                field("000123")
+                output.writeLong(11)
+                output.writeLong(12)
+            }
+        }.toByteArray()
+        val spec = PBEKeySpec(password, salt, 210_000, 256)
+        val secret = try {
+            SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "AES")
+        } finally { spec.clearPassword() }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secret, GCMParameterSpec(128, iv))
+        cipher.updateAAD(header)
+        val legacyArchive = header + cipher.doFinal(plaintext)
+        try {
+            val card = WalletArchive.decrypt(legacyArchive, password).single()
+            assertEquals("legacy-id", card.id)
+            assertEquals("000123", card.value)
+            assertEquals(null, card.retailerId)
+        } finally {
+            legacyArchive.fill(0)
+            plaintext.fill(0)
             password.fill('\u0000')
         }
     }
