@@ -20,6 +20,8 @@ jobs:
     uses: ./.github/workflows/android-ci.yml
     secrets:
       ANDROID_CI_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_CI_DEBUG_KEYSTORE_BASE64 }}
+      X5_CLIENT_SECRET: ${{ secrets.X5_CLIENT_SECRET }}
+      X5_REQUEST_SIGNING_SECRET: ${{ secrets.X5_REQUEST_SIGNING_SECRET }}
 
   release:
     name: Build and publish signed Android APK

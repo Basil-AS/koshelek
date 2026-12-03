@@ -5,6 +5,10 @@ on:
     secrets:
       ANDROID_CI_DEBUG_KEYSTORE_BASE64:
         required: false
+      X5_CLIENT_SECRET:
+        required: false
+      X5_REQUEST_SIGNING_SECRET:
+        required: false
   pull_request:
   push:
     branches: [develop, main]
