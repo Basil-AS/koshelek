@@ -18,6 +18,8 @@ jobs:
   verify:
     name: Verify the release commit
     uses: ./.github/workflows/android-ci.yml
+    secrets:
+      ANDROID_CI_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_CI_DEBUG_KEYSTORE_BASE64 }}
 
   release:
     name: Build and publish signed Android APK
