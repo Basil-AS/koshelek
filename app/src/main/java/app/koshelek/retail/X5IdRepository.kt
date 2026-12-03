@@ -249,11 +249,25 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
                 val detail = runCatching { JSONObject(text).let { body ->
-                    sequenceOf("message", "error_description", "error", "detail")
+                    sequenceOf("message", "error_description", "error", "detail", "description", "code")
                         .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
                 } }.getOrNull().orEmpty().take(180)
+                val responseType = connection.contentType?.substringBefore(';')?.take(50)
+                val textDetail = if (detail.isBlank() && responseType != null &&
+                    !responseType.contains("html", ignoreCase = true) && text.isNotBlank()
+                ) {
+                    text.replace(Regex("[\\p{Cntrl}&&[^\\r\\n\\t]]"), " ")
+                        .replace(Regex("\\s+"), " ").trim().take(140)
+                } else ""
+                val requestId = sequenceOf("X-Request-ID", "X-Correlation-ID", "X-Trace-ID")
+                    .mapNotNull(connection::getHeaderField).firstOrNull()?.take(80)
                 val endpoint = URL(url).path.substringAfter("/api/customer/1.2.4142.0/").take(100)
-                throw IllegalStateException("X5 TCX API HTTP $status at $endpoint${detail.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
+                val diagnostics = listOfNotNull(
+                    detail.takeIf(String::isNotBlank) ?: textDetail.takeIf(String::isNotBlank),
+                    responseType?.let { "type=$it" },
+                    requestId?.let { "request=$it" },
+                ).joinToString("; ").take(240)
+                throw IllegalStateException("X5 TCX API HTTP $status at $endpoint${diagnostics.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
             }
             return text.takeIf(String::isNotBlank)?.let(::JSONObject) ?: JSONObject()
         } finally { connection.disconnect() }
