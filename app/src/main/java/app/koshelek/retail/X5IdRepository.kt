@@ -16,7 +16,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -45,9 +44,8 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
 
     suspend fun authorizationUrl(): String = withContext(Dispatchers.IO) { sessionMutex.withLock {
         // Match the official X5 client: its AppAuth builder creates a 64-byte PKCE verifier.
-        val verifier = base64Url(ByteArray(64).also(SecureRandom()::nextBytes))
-        val challenge = base64Url(MessageDigest.getInstance("SHA-256")
-            .digest(verifier.toByteArray(Charsets.ISO_8859_1)))
+        val verifier = newX5PkceVerifier()
+        val challenge = x5PkceS256Challenge(verifier)
         val state = base64Url(ByteArray(24).also(SecureRandom()::nextBytes))
         val saved = JSONObject(sessions.read() ?: "{}")
         sessions.write(saved.put("pending_state", state).put("verifier", verifier)

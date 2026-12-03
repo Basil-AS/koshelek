@@ -4,8 +4,20 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class X5SessionRulesTest {
+    @Test
+    fun pkceMatchesOfficialVerifierSizeAndRfc7636S256Encoding() {
+        val verifier = newX5PkceVerifier()
+        assertEquals(86, verifier.length)
+        assertTrue(verifier.all { it.isLetterOrDigit() || it == '-' || it == '_' })
+        assertEquals(43, x5PkceS256Challenge(verifier).length)
+
+        val rfcVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", x5PkceS256Challenge(rfcVerifier))
+    }
+
     @Test
     fun usesOfficialX5RedirectUri() {
         assertEquals("x5id.tcx.kmp://oauth2redirect", X5_REDIRECT_URI)
