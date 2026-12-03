@@ -26,7 +26,7 @@ class ManualCardRepository(
                 val key = if (rows.isEmpty()) null else cipher.decryptionKey()
                 val cards = rows.map { row ->
                     val decoded = cipher.decryptPayload(row.id, row.createdAt, row.updatedAt, row.toEnvelope(), checkNotNull(key))
-                    decoded.copy(name = row.name, retailerId = row.retailerId)
+                    decoded.copy(name = row.name, retailerId = row.retailerId, favorite = row.favorite)
                 }
                 WalletCardsState.Ready(cards)
             } catch (error: WalletStorageException) {
@@ -55,7 +55,8 @@ class ManualCardRepository(
                 val previous = dao.find(id)
                 val timestamp = now()
                 val createdAt = previous?.createdAt ?: timestamp
-                val card = ManualCard(id, name, draft.format, draft.value, createdAt, timestamp, draft.retailerId)
+                val favorite = previous?.favorite ?: false
+                val card = ManualCard(id, name, draft.format, draft.value, createdAt, timestamp, draft.retailerId, favorite)
                 val envelope = cipher.encryptPayload(id, draft.format, draft.value, dao.count() > 0)
                 dao.put(
                     ManualCardEntity(
@@ -65,6 +66,7 @@ class ManualCardRepository(
                         updatedAt = timestamp,
                         encryptedPayload = envelope.toBytes(),
                         retailerId = draft.retailerId,
+                        favorite = favorite,
                     ),
                 )
                 card
@@ -72,6 +74,20 @@ class ManualCardRepository(
         } catch (error: CancellationException) {
             throw error
         } catch (error: WalletStorageException) {
+            throw error
+        } catch (error: IllegalArgumentException) {
+            throw error
+        } catch (error: Exception) {
+            throw WalletStorageException(StorageProblem.STORAGE_UNAVAILABLE, error)
+        }
+    }
+
+    suspend fun setFavorite(id: String, favorite: Boolean) = withContext(Dispatchers.IO) {
+        try {
+            if (dao.setFavorite(id, favorite) == 0) {
+                throw IllegalArgumentException("Карта не найдена")
+            }
+        } catch (error: CancellationException) {
             throw error
         } catch (error: IllegalArgumentException) {
             throw error
@@ -95,7 +111,7 @@ class ManualCardRepository(
         val key = if (rows.isEmpty()) null else cipher.decryptionKey()
         val cards = rows.map { row ->
             val decoded = cipher.decryptPayload(row.id, row.createdAt, row.updatedAt, row.toEnvelope(), checkNotNull(key))
-            decoded.copy(name = row.name, retailerId = row.retailerId)
+            decoded.copy(name = row.name, retailerId = row.retailerId, favorite = row.favorite)
         }
         WalletArchive.encrypt(cards, password)
     }
@@ -122,6 +138,7 @@ class ManualCardRepository(
                             updatedAt = card.updatedAt,
                             encryptedPayload = payload.toBytes(),
                             retailerId = card.retailerId,
+                            favorite = card.favorite,
                         ),
                     )
                     if (result == -1L) skipped++ else imported++

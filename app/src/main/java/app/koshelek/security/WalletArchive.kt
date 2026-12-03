@@ -20,7 +20,7 @@ import javax.crypto.spec.SecretKeySpec
 /** Password-encrypted, versioned transfer format for manual cards only. */
 internal object WalletArchive {
     const val MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
-    private const val VERSION = 2
+    private const val VERSION = 3
     private const val ITERATIONS = 210_000
     private const val KEY_BITS = 256
     private const val SALT_BYTES = 16
@@ -37,7 +37,7 @@ internal object WalletArchive {
         require(cards.map(ManualCard::id).toSet().size == cards.size) { "В кошельке есть повторяющиеся идентификаторы карт" }
         val salt = ByteArray(SALT_BYTES).also(SecureRandom()::nextBytes)
         val iv = ByteArray(IV_BYTES).also(SecureRandom()::nextBytes)
-        val plaintext = encodeCards(cards, VERSION)
+        val plaintext = encodeCards(cards)
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, deriveKey(password, salt), GCMParameterSpec(TAG_BITS, iv))
@@ -95,7 +95,7 @@ internal object WalletArchive {
     private fun header(salt: ByteArray, iv: ByteArray, version: Int): ByteArray = ByteBuffer.allocate(HEADER_BYTES)
         .put(MAGIC).putInt(version).putInt(ITERATIONS).put(salt).put(iv).array()
 
-    private fun encodeCards(cards: List<ManualCard>, version: Int): ByteArray = ByteArrayOutputStream().use { buffer ->
+    private fun encodeCards(cards: List<ManualCard>): ByteArray = ByteArrayOutputStream().use { buffer ->
         DataOutputStream(buffer).use { output ->
             output.writeInt(cards.size)
             cards.forEach { card ->
@@ -105,7 +105,8 @@ internal object WalletArchive {
                 writeString(output, card.value, MAX_VALUE_BYTES)
                 output.writeLong(card.createdAt)
                 output.writeLong(card.updatedAt)
-                if (version >= 2) writeString(output, card.retailerId.orEmpty(), 64)
+                writeString(output, card.retailerId.orEmpty(), 64)
+                output.writeBoolean(card.favorite)
             }
         }
         buffer.toByteArray().also {
@@ -128,10 +129,17 @@ internal object WalletArchive {
                 val createdAt = input.readLong()
                 val updatedAt = input.readLong()
                 val retailerId = if (version >= 2) readString(input, 64).ifBlank { null } else null
+                val favorite = if (version >= 3) {
+                    when (input.readUnsignedByte()) {
+                        0 -> false
+                        1 -> true
+                        else -> throw IllegalArgumentException("Недопустимая отметка избранного")
+                    }
+                } else false
                 require(id.isNotBlank() && name.isNotBlank() && name.length <= 80 && value.isNotEmpty()) {
                     "В архиве найдена некорректная карта"
                 }
-                ManualCard(id, name, format, value, createdAt, updatedAt, retailerId)
+                ManualCard(id, name, format, value, createdAt, updatedAt, retailerId, favorite)
             }
             require(cards.map(ManualCard::id).toSet().size == cards.size) { "В архиве есть повторяющиеся карты" }
             require(input.available() == 0) { "В архиве есть лишние данные" }

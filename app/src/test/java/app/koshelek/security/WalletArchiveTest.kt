@@ -15,7 +15,7 @@ class WalletArchiveTest {
     fun roundTripsAllCardFieldsAndUsesFreshSaltAndIv() {
         val source = listOf(
             card("QR-карта 東京", CardFormat.QR_CODE, "Карта № 000123"),
-            card("Barcode", CardFormat.CODE_128, "000001AbC"),
+            card("Barcode", CardFormat.CODE_128, "000001AbC").copy(retailerId = "magnit", favorite = true),
         )
 
         val first = WalletArchive.encrypt(source, password)

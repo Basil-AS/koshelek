@@ -47,6 +47,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -151,7 +153,19 @@ fun WalletScreen(
                                             maxLines = 1,
                                         )
                                     }
-                                    Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.outline)
+                                    if (card.favorite) {
+                                        Text(
+                                            "★",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.clearAndSetSemantics { contentDescription = "В избранном" },
+                                        )
+                                    }
+                                    Text(
+                                        "›",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.clearAndSetSemantics {},
+                                    )
                                 }
                             }
                         }
@@ -168,10 +182,13 @@ fun CardDetailsScreen(
     modifier: Modifier = Modifier,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    onSetFavorite: suspend (Boolean) -> Unit,
     onDelete: suspend () -> Unit,
 ) {
     var confirmDelete by rememberSaveable(card.id) { mutableStateOf(false) }
     var fullscreen by rememberSaveable(card.id) { mutableStateOf(false) }
+    var updatingFavorite by remember(card.id) { mutableStateOf(false) }
+    var favoriteError by rememberSaveable(card.id) { mutableStateOf<String?>(null) }
     var deleting by remember(card.id) { mutableStateOf(false) }
     var deleteError by rememberSaveable(card.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -209,6 +226,33 @@ fun CardDetailsScreen(
         item {
             OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("Изменить карту") }
         }
+        item {
+            TextButton(
+                enabled = !updatingFavorite,
+                onClick = {
+                    updatingFavorite = true
+                    favoriteError = null
+                    scope.launch {
+                        try {
+                            onSetFavorite(!card.favorite)
+                        } catch (failure: CancellationException) {
+                            throw failure
+                        } catch (failure: Exception) {
+                            favoriteError = if (failure is WalletStorageException) {
+                                storageMessage(failure.problem)
+                            } else {
+                                "Не удалось изменить избранное"
+                            }
+                        } finally {
+                            updatingFavorite = false
+                        }
+                    }
+                },
+            ) {
+                Text(if (card.favorite) "Убрать из избранного" else "Добавить в избранное")
+            }
+        }
+        favoriteError?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
         item { TextButton(onClick = { confirmDelete = true }) { Text("Удалить") } }
     }
 

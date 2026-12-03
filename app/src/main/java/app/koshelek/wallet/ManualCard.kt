@@ -19,6 +19,7 @@ data class ManualCard(
     val createdAt: Long,
     val updatedAt: Long,
     val retailerId: String? = null,
+    val favorite: Boolean = false,
 )
 
 data class ManualCardDraft(

@@ -139,6 +139,31 @@ class ManualCardRepositoryTest {
     }
 
     @Test
+    fun favoriteMovesCardFirstAndSurvivesEditsAndReopen() = runBlocking {
+        val first = repository.save(ManualCardDraft(name = "Alpha", format = CardFormat.QR_CODE, value = "000123"))
+        val chosen = repository.save(ManualCardDraft(name = "Zulu", format = CardFormat.CODE_128, value = "000456"))
+        val encryptedBefore = database.manualCards().find(chosen.id)!!.encryptedPayload
+        repository.setFavorite(chosen.id, true)
+        val marked = (repository.observeCards().first() as WalletCardsState.Ready).cards
+        assertEquals(listOf(chosen.id, first.id), marked.map(ManualCard::id))
+        assertEquals(chosen.copy(favorite = true), marked.first())
+        assertTrue(encryptedBefore.contentEquals(database.manualCards().find(chosen.id)!!.encryptedPayload))
+
+        repository.save(ManualCardDraft(chosen.id, "Zulu renamed", chosen.format, chosen.value))
+        database.close()
+        database = openDatabase()
+        val reopened = ManualCardRepository(database, ManualCardCipher(AndroidCardKeyProvider()))
+        val restored = (reopened.observeCards().first() as WalletCardsState.Ready).cards.first()
+        assertTrue(restored.favorite)
+        assertEquals("Zulu renamed", restored.name)
+        assertEquals("000456", restored.value)
+        reopened.setFavorite(chosen.id, false)
+        val normalOrder = (reopened.observeCards().first() as WalletCardsState.Ready).cards
+        assertEquals(listOf(first.id, chosen.id), normalOrder.map(ManualCard::id))
+        assertFalse(normalOrder.last().favorite)
+    }
+
+    @Test
     fun migratesLegacyDatabaseWithoutDeletingOldCardRows() = runBlocking {
         val legacyName = "wallet-v1-${UUID.randomUUID()}.db"
         val payload = byteArrayOf(1, 2, 3, 4)
@@ -149,11 +174,12 @@ class ManualCardRepositoryTest {
         db.version = 1
         db.close()
         val upgraded = Room.databaseBuilder(context, WalletDatabase::class.java, legacyName)
-            .addMigrations(WalletDatabase.MIGRATION_1_2).build()
+            .addMigrations(WalletDatabase.MIGRATION_1_2, WalletDatabase.MIGRATION_2_3).build()
         try {
             val row = upgraded.manualCards().find("legacy")!!
             assertEquals("Карта", row.name)
             assertEquals(null, row.retailerId)
+            assertFalse(row.favorite)
             assertTrue(row.encryptedPayload.contentEquals(payload))
         } finally {
             upgraded.close()
@@ -163,13 +189,14 @@ class ManualCardRepositoryTest {
 
     @Test
     fun encryptedArchiveTransfersExactCardsAcrossDeviceKeysAndSkipsExistingIds() = runBlocking {
-        val source = repository.save(ManualCardDraft(name = "Archive card", format = CardFormat.QR_CODE, value = "Карта 0000123"))
+        val source = repository.save(ManualCardDraft(name = "Archive card", format = CardFormat.QR_CODE, value = "Карта 0000123")).copy(favorite = true)
+        repository.setFavorite(source.id, true)
         val password = "correct horse battery".toCharArray()
         val archive = repository.exportArchive(password)
 
         val targetName = "wallet-import-${UUID.randomUUID()}.db"
         val targetDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, targetName)
-            .addMigrations(WalletDatabase.MIGRATION_1_2).build()
+            .addMigrations(WalletDatabase.MIGRATION_1_2, WalletDatabase.MIGRATION_2_3).build()
         try {
             val targetCipher = ManualCardCipher(TestKeyProvider())
             val target = ManualCardRepository(targetDatabase, targetCipher)
@@ -184,12 +211,14 @@ class ManualCardRepositoryTest {
             assertEquals(source, (target.observeCards().first() as WalletCardsState.Ready).cards.single())
 
             target.save(ManualCardDraft(source.id, "Keep this edit", CardFormat.CODE_128, "different-code"))
+            target.setFavorite(source.id, false)
             val afterExistingIdCollision = target.importArchive(archive, password)
             assertEquals(0, afterExistingIdCollision.imported)
             assertEquals(1, afterExistingIdCollision.skippedExisting)
             val kept = (target.observeCards().first() as WalletCardsState.Ready).cards.single()
             assertEquals("Keep this edit", kept.name)
             assertEquals("different-code", kept.value)
+            assertFalse(kept.favorite)
         } finally {
             targetDatabase.close()
             context.deleteDatabase(targetName)
@@ -199,13 +228,18 @@ class ManualCardRepositoryTest {
     }
 
     @Test
-    fun legacyV1EncryptedArchiveStillImports() {
+    fun legacyV1AndV2EncryptedArchivesStillImport() {
+        assertLegacyArchive(1, null)
+        assertLegacyArchive(2, RetailerBrand.MAGNIT.id)
+    }
+
+    private fun assertLegacyArchive(version: Int, retailerId: String?) {
         val password = "correct horse battery".toCharArray()
         val salt = ByteArray(16) { (it + 1).toByte() }
         val iv = ByteArray(12) { (it + 20).toByte() }
         val header = ByteBuffer.allocate(44)
             .put("KOSHWLT1".toByteArray(Charsets.US_ASCII))
-            .putInt(1).putInt(210_000).put(salt).put(iv).array()
+            .putInt(version).putInt(210_000).put(salt).put(iv).array()
         val plaintext = ByteArrayOutputStream().also { raw ->
             DataOutputStream(raw).use { output ->
                 fun field(value: String) {
@@ -220,6 +254,7 @@ class ManualCardRepositoryTest {
                 field("000123")
                 output.writeLong(11)
                 output.writeLong(12)
+                if (version >= 2) field(retailerId.orEmpty())
             }
         }.toByteArray()
         val spec = PBEKeySpec(password, salt, 210_000, 256)
@@ -234,7 +269,8 @@ class ManualCardRepositoryTest {
             val card = WalletArchive.decrypt(legacyArchive, password).single()
             assertEquals("legacy-id", card.id)
             assertEquals("000123", card.value)
-            assertEquals(null, card.retailerId)
+            assertEquals(retailerId, card.retailerId)
+            assertFalse(card.favorite)
         } finally {
             legacyArchive.fill(0)
             plaintext.fill(0)
@@ -264,5 +300,5 @@ class ManualCardRepositoryTest {
     }
 
     private fun openDatabase(): WalletDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, databaseName)
-        .addMigrations(WalletDatabase.MIGRATION_1_2).build()
+        .addMigrations(WalletDatabase.MIGRATION_1_2, WalletDatabase.MIGRATION_2_3).build()
 }
