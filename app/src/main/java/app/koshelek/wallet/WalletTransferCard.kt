@@ -37,45 +37,27 @@ import java.io.ByteArrayOutputStream
 private enum class TransferAction { EXPORT, IMPORT }
 
 @Composable
-fun WalletTransferCard(repository: ManualCardRepository, modifier: Modifier = Modifier) {
+internal fun WalletTransferCard(
+    repository: ManualCardRepository,
+    export: WalletExportViewModel,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var action by remember { mutableStateOf<TransferAction?>(null) }
     var password by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    var processing by remember { mutableStateOf(false) }
+    val busy = processing || export.writing
     var message by remember { mutableStateOf<String?>(null) }
     var pendingArchive by remember { mutableStateOf<ByteArray?>(null) }
 
     val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ARCHIVE_MIME)) { uri: Uri? ->
-        val archive = pendingArchive
-        if (uri != null && archive != null) {
-            busy = true
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(archive) }
-                            ?: error("Не удалось записать файл")
-                    }
-                    message = "Зашифрованный архив сохранён. Пароль не хранится в приложении."
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    message = error.message ?: "Не удалось сохранить архив"
-                } finally {
-                    archive.fill(0)
-                    pendingArchive = null
-                    busy = false
-                }
-            }
-        } else {
-            archive?.fill(0)
-            pendingArchive = null
-        }
+        export.finish(context.applicationContext.contentResolver, uri)
     }
 
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
-            busy = true
+            processing = true
             scope.launch {
                 try {
                     pendingArchive = withContext(Dispatchers.IO) {
@@ -101,7 +83,7 @@ fun WalletTransferCard(repository: ManualCardRepository, modifier: Modifier = Mo
                 } catch (error: Exception) {
                     message = error.message ?: "Не удалось прочитать архив"
                 } finally {
-                    busy = false
+                    processing = false
                 }
             }
         }
@@ -118,13 +100,15 @@ fun WalletTransferCard(repository: ManualCardRepository, modifier: Modifier = Mo
             Button(enabled = !busy, onClick = {
                 password = ""
                 message = null
+                export.clearMessage()
                 action = TransferAction.EXPORT
             }, modifier = Modifier.fillMaxWidth()) { Text("Экспортировать карты") }
             OutlinedButton(enabled = !busy, onClick = {
                 message = null
+                export.clearMessage()
                 openDocument.launch(arrayOf(ARCHIVE_MIME, "application/octet-stream"))
             }, modifier = Modifier.fillMaxWidth()) { Text("Импортировать архив") }
-            message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            (message ?: export.message)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
 
@@ -157,7 +141,7 @@ fun WalletTransferCard(repository: ManualCardRepository, modifier: Modifier = Mo
             },
             confirmButton = {
                 TextButton(enabled = !busy && password.length >= MIN_PASSWORD_LENGTH, onClick = {
-                    busy = true
+                    processing = true
                     message = null
                     val secret = password.toCharArray()
                     password = ""
@@ -166,9 +150,14 @@ fun WalletTransferCard(repository: ManualCardRepository, modifier: Modifier = Mo
                             when (selected) {
                                 TransferAction.EXPORT -> {
                                     val archive = repository.exportArchive(secret)
-                                    pendingArchive = archive
+                                    export.prepare(archive)
                                     action = null
-                                    createDocument.launch(ARCHIVE_FILENAME)
+                                    try {
+                                        createDocument.launch(ARCHIVE_FILENAME)
+                                    } catch (error: Exception) {
+                                        export.discardPending()
+                                        throw error
+                                    }
                                 }
                                 TransferAction.IMPORT -> {
                                     val archive = checkNotNull(pendingArchive)
@@ -185,7 +174,7 @@ fun WalletTransferCard(repository: ManualCardRepository, modifier: Modifier = Mo
                             message = error.message ?: "Не удалось обработать архив"
                         } finally {
                             secret.fill('\u0000')
-                            busy = false
+                            processing = false
                         }
                     }
                 }) { Text(if (busy) "Обработка…" else if (selected == TransferAction.EXPORT) "Продолжить" else "Импортировать") }

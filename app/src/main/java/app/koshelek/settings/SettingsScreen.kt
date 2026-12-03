@@ -35,6 +35,7 @@ import app.koshelek.retail.MagnitLoginCard
 import app.koshelek.retail.VkusVillAccount
 import app.koshelek.retail.VkusVillRepository
 import app.koshelek.retail.X5LoginCard
+import app.koshelek.wallet.WalletExportViewModel
 import app.koshelek.wallet.WalletTransferCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -42,9 +43,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
     application: KoshelekApplication,
     x5Result: String?,
+    walletExport: WalletExportViewModel,
     modifier: Modifier = Modifier,
 ) {
     var showConnections by rememberSaveable { mutableStateOf(false) }
@@ -70,7 +72,7 @@ fun SettingsScreen(
                 }
             }
         }
-        if (showTransfer) WalletTransferCard(application.cardRepository)
+        if (showTransfer) WalletTransferCard(application.cardRepository, walletExport)
 
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
