@@ -48,6 +48,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     var showConnections by rememberSaveable { mutableStateOf(false) }
+    var showTransfer by rememberSaveable { mutableStateOf(false) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
     val versionName = remember(application) {
         application.packageManager.getPackageInfo(application.packageName, 0).versionName.orEmpty()
     }
@@ -56,40 +58,47 @@ fun SettingsScreen(
     }
 
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Настройки", style = MaterialTheme.typography.displaySmall)
+        Text("Настройки", style = MaterialTheme.typography.headlineLarge)
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Koshelek $versionName", style = MaterialTheme.typography.titleLarge)
-                Text("Карты, добавленные вручную или камерой, доступны без интернета.")
-                Text(
-                    "Карты хранятся на этом устройстве. Для переноса используйте зашифрованный архив ниже; без него удаление приложения удалит локальные карты.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        WalletTransferCard(application.cardRepository)
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Подключения к магазинам", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Экспериментальные функции. Вход, получение данных и работа кодов на кассе ещё проходят проверку. Для локальных карт подключение не требуется.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                OutlinedButton(onClick = { showConnections = !showConnections }) {
-                    Text(if (showConnections) "Скрыть подключения" else "Открыть экспериментальные подключения")
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Резервная копия", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(onClick = { showTransfer = !showTransfer }) {
+                    Text(if (showTransfer) "Свернуть" else "Экспорт и импорт карт")
                 }
             }
         }
-        // Retailer stores and network effects are not initialized by opening the wallet.
+        if (showTransfer) WalletTransferCard(application.cardRepository)
+
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Подключения", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(onClick = { showConnections = !showConnections }) {
+                    Text(if (showConnections) "Свернуть" else "Магазины (экспериментально)")
+                }
+            }
+        }
+        // Opening Settings does not trigger retailer network requests until explicitly expanded.
         if (showConnections) {
             VkusVillLoginCard(application.vkusVillRepository)
             MagnitLoginCard(application.magnitIdRepository)
             X5LoginCard(application.x5IdRepository, x5Result)
             LentaLoginCard(application.lentaRepository)
+        }
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Koshelek ${versionName}", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(onClick = { showHelp = !showHelp }) {
+                    Text(if (showHelp) "Скрыть справку" else "Справка")
+                }
+                if (showHelp) {
+                    Text("Карты и изображения обрабатываются на устройстве. После удаления приложения локальные карты можно восстановить только из ранее созданного зашифрованного архива.")
+                    Text("Импорт из галереи сохраняет статический код. Динамические QR магазинов могут перестать действовать; для них требуется поддерживаемое подключение.")
+                    Text("Подключения к магазинам проходят проверку и не гарантируют вход, получение бонусов или приём кода на кассе.")
+                }
+            }
         }
     }
 }
