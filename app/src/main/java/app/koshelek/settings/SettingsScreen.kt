@@ -1,5 +1,7 @@
 package app.koshelek.settings
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.koshelek.KoshelekApplication
@@ -91,6 +94,7 @@ fun SettingsScreen(
 
 @Composable
 private fun VkusVillLoginCard(repository: VkusVillRepository) {
+    val context = LocalContext.current
     var phone by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
     var awaitingOtp by remember { mutableStateOf(false) }
@@ -109,6 +113,8 @@ private fun VkusVillLoginCard(repository: VkusVillRepository) {
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
+                    signedIn = withContext(Dispatchers.IO) { repository.isSignedIn() }
+                    if (!signedIn) account = null
                     message = error.message ?: "Не удалось выполнить запрос. Попробуйте ещё раз."
                 } finally {
                     busy = false
@@ -125,6 +131,8 @@ private fun VkusVillLoginCard(repository: VkusVillRepository) {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            signedIn = withContext(Dispatchers.IO) { repository.isSignedIn() }
+            if (!signedIn) account = null
             message = error.message ?: "Не удалось загрузить данные ВкусВилл"
         } finally {
             busy = false
@@ -209,8 +217,17 @@ private fun VkusVillLoginCard(repository: VkusVillRepository) {
                 }
                 Text("Код отправляет ВкусВилл.", style = MaterialTheme.typography.bodySmall)
             }
+            OutlinedButton(onClick = {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(VKUSVILL_WEB_URL)))
+                }.onFailure { message = it.message ?: "Не удалось открыть сайт ВкусВилл" }
+            }) { Text("Открыть ВкусВилл на сайте") }
+            Text("Официальный сайт откроется в браузере. Вход, карта и бонусы не импортируются в Koshelek.",
+                style = MaterialTheme.typography.bodySmall)
             if (busy) CircularProgressIndicator()
             message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }
+
+private const val VKUSVILL_WEB_URL = "https://vkusvill.ru/"

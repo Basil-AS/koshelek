@@ -1,5 +1,7 @@
 package app.koshelek.retail
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,10 +10,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,8 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -31,11 +31,11 @@ import kotlinx.coroutines.delay
 import app.koshelek.wallet.CardBarcode
 import app.koshelek.wallet.CardFormat
 
+private const val MAGNIT_WEB_URL = "https://my.magnit.ru/"
+
 @Composable
 fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifier) {
-    var phone by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var attemptId by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     var profile by remember { mutableStateOf<MagnitIdProfile?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -90,7 +90,7 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
                 } }) { Text("Обновить") }
                 OutlinedButton(enabled = !busy, onClick = { busy = true; scope.launch {
                     runCatching { repository.signOut() }
-                        .onSuccess { profile = null; attemptId = null; code = ""; message = null }
+                        .onSuccess { profile = null; message = null }
                         .onFailure {
                             if (it is CancellationException) throw it
                             message = it.message ?: "Не удалось выйти"
@@ -98,43 +98,15 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
                     busy = false
                 } }) { Text("Выйти") }
             } else {
-                OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Телефон") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true,
-                    enabled = !busy && attemptId == null)
-                if (attemptId == null) {
-                    Button(enabled = !busy && phone.isNotBlank(), onClick = { busy = true; message = null; scope.launch {
-                        runCatching { repository.requestOtp(phone) }.onSuccess { attemptId = it; message = "Запрос отправлен. Проверьте SMS." }
-                            .onFailure {
-                                if (it is CancellationException) throw it
-                                message = it.message
-                            }; busy = false
-                    } }) { Text("Получить код") }
-                } else {
-                    OutlinedTextField(code, { code = it.filter { char -> char in '0'..'9' }.take(8) }, Modifier.fillMaxWidth(),
-                        label = { Text("Код из SMS") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true, enabled = !busy)
-                    Button(enabled = !busy && code.isNotBlank(), onClick = { busy = true; message = null; scope.launch {
-                        runCatching { repository.confirmOtp(phone, attemptId!!, code) }
-                            .onSuccess {
-                                profile = it
-                                attemptId = null
-                                code = ""
-                                runCatching { repository.refreshLoyaltyData() }
-                                    .onSuccess { message = "Вход выполнен. Данные карты загружены." }
-                                    .onFailure { error ->
-                                        if (error is CancellationException) throw error
-                                        message = "Вход выполнен, но данные карты не загружены: ${error.message.orEmpty()}"
-                                    }
-                            }
-                            .onFailure {
-                                if (it is CancellationException) throw it
-                                message = it.message
-                            }; busy = false
-                    } }) { Text("Войти") }
-                    OutlinedButton(enabled = !busy, onClick = { attemptId = null; code = ""; message = null }) { Text("Изменить номер") }
-                }
-                Text("Код отправляет Магнит. Проверка входа с реальным аккаунтом ещё не завершена.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Вход внутри Koshelek пока недоступен. Официальный сайт позволяет войти и предъявить карту; браузерная сессия не переносится в Koshelek.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            OutlinedButton(onClick = {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MAGNIT_WEB_URL))) }
+                    .onFailure { message = it.message ?: "Не удалось открыть Магнит Онлайн" }
+            }) { Text("Открыть Магнит Онлайн") }
+            Text("Официальный сайт откроется в браузере. Вход, карта и бонусы не импортируются в Koshelek.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (busy) CircularProgressIndicator()
             message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         }
