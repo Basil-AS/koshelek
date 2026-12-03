@@ -4,7 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.weight
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.style.TextOverflow
@@ -358,7 +357,7 @@ fun CardEditorScreen(
         item {
             Box {
                 OutlinedButton(onClick = { formatsExpanded = true }, enabled = !saving) {
-                    Text("Формат: \${format.label}  ▾")
+                    Text("Формат: ${format.label}  ▾")
                 }
                 DropdownMenu(expanded = formatsExpanded, onDismissRequest = { formatsExpanded = false }) {
                     CardFormat.entries.forEach { option ->
