@@ -3,11 +3,25 @@ package app.koshelek.retail
 import java.net.URI
 import java.net.URLDecoder
 import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 
-internal const val X5_REDIRECT_URI = "x5id.tcx://oauth2redirect"
+internal const val X5_REDIRECT_URI = "x5id.tcx.kmp://oauth2redirect"
+internal const val X5_LOYALTY_AUTH_HEADER = "X-Authorization"
 internal const val X5_LOGIN_TIMEOUT_MILLIS = 10 * 60 * 1000L
+internal const val X5_PKCE_VERIFIER_RANDOM_BYTES = 64
 
 internal data class X5Callback(val code: String?, val error: String?)
+
+/** Match the verifier length used by AppAuth in the official X5 Android client. */
+internal fun newX5PkceVerifier(random: SecureRandom = SecureRandom()): String =
+    Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(ByteArray(X5_PKCE_VERIFIER_RANDOM_BYTES).also(random::nextBytes))
+
+internal fun x5PkceS256Challenge(verifier: String): String =
+    Base64.getUrlEncoder().withoutPadding().encodeToString(
+        MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.ISO_8859_1)),
+    )
 
 /** Validate before consuming the saved one-use PKCE state or sending a token request. */
 internal fun validateX5Callback(
@@ -17,7 +31,7 @@ internal fun validateX5Callback(
     nowMillis: Long,
 ): X5Callback {
     val uri = URI(rawUri)
-    require(uri.scheme == "x5id.tcx" && uri.rawAuthority == "oauth2redirect" &&
+    require(uri.scheme == "x5id.tcx.kmp" && uri.rawAuthority == "oauth2redirect" &&
         uri.rawPath.isNullOrEmpty() && uri.rawFragment == null) {
         "X5 ID вернул неверный адрес возврата"
     }
