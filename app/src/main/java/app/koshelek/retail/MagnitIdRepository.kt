@@ -63,7 +63,11 @@ class MagnitIdRepository(private val context: Context, private val sessions: Enc
         getProfile(false)
     } }
 
-    fun isSignedIn(): Boolean = sessions.read() != null
+    fun isSignedIn(): Boolean = runCatching {
+        JSONObject(sessions.read() ?: "{}").let { session ->
+            hasMagnitSessionTokens(session.optString("access"), session.optString("refresh"))
+        }
+    }.getOrDefault(false)
 
     suspend fun refreshProfile(): MagnitIdProfile = withContext(Dispatchers.IO) { sessionMutex.withLock { getProfile(true) } }
 
@@ -220,3 +224,7 @@ internal object MagnitOtpRequestContract {
         "forceSMS" to true,
     )
 }
+
+/** A persisted JSON object, guest state, or an expired placeholder is not proof of an auth session. */
+internal fun hasMagnitSessionTokens(access: String?, refresh: String?): Boolean =
+    !access.isNullOrBlank() && access != "null" && !refresh.isNullOrBlank() && refresh != "null"
