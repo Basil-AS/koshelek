@@ -35,14 +35,16 @@ fun X5LoginCard(repository: X5IdRepository, message: String?, modifier: Modifier
     Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Перекрёсток", style = MaterialTheme.typography.titleLarge)
+            OutlinedButton(onClick = {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(X5_CLUB_CABINET_URL)))
+                }.onFailure { statusMessage = it.message ?: "Не удалось открыть кабинет X5 Клуба" }
+            }) { Text("Открыть X5 Клуб в браузере") }
+            Text("Официальный кабинет доступен и без входа в Koshelek. Браузерную сессию и QR-код нельзя импортировать в приложение.",
+                style = MaterialTheme.typography.bodySmall)
             if (signedIn) {
                 Text("X5 ID: вход выполнен.", style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(X5_CLUB_CABINET_URL)))
-                    }.onFailure { statusMessage = it.message ?: "Не удалось открыть кабинет X5 Клуба" }
-                }) { Text("Открыть карту и бонусы X5 Клуба") }
-                Text("Кабинет X5 откроет виртуальный QR-код и баланс в браузере. Встроенная загрузка карты недоступна: X5 вернул HTTP 403.",
+                Text("Встроенная загрузка карты недоступна: X5 вернул HTTP 403.",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { scope.launch {
                     runCatching { repository.refreshSession() }.onSuccess { statusMessage = "Сессия X5 обновлена" }

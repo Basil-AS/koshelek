@@ -82,8 +82,16 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
 
     private fun refreshStoredSession(): String {
         val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
-        val tokens = postForm(mapOf("grant_type" to "refresh_token", "client_id" to CLIENT_ID,
-            "refresh_token" to saved.getString("refresh")))
+        val tokens = try {
+            postForm(mapOf("grant_type" to "refresh_token", "client_id" to CLIENT_ID,
+                "refresh_token" to saved.getString("refresh")))
+        } catch (expired: RetailerSessionExpiredException) {
+            sessions.clear()
+            loyaltyState.value = null
+            pyaterochkaCardState.value = null
+            signedInState.value = false
+            throw expired
+        }
         val access = tokens.optString("access_token")
         val refresh = tokens.optString("refresh_token").ifBlank { saved.getString("refresh") }
         if (access.isBlank()) throw IllegalStateException("X5 ID не обновил сессию")
@@ -108,6 +116,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             val status = connection.responseCode
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status == 401) throw RetailerSessionExpiredException("X5 ID")
             if (status !in 200..299) {
                 val detail = runCatching { JSONObject(text).let { body ->
                     sequenceOf("error_description", "error", "message", "detail")
