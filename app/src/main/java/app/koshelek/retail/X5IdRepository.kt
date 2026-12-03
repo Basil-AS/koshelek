@@ -2,7 +2,6 @@ package app.koshelek.retail
 
 import android.content.Context
 import android.net.Uri
-import app.koshelek.BuildConfig
 import app.koshelek.security.EncryptedSessionStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,7 +60,6 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             "grant_type" to "authorization_code", "client_id" to CLIENT_ID,
             "redirect_uri" to X5_REDIRECT_URI, "code" to code,
             "code_verifier" to verifier,
-            "client_secret" to requireX5ClientSecret(),
         ))
         val access = tokens.optString("access_token")
         val refresh = tokens.optString("refresh_token")
@@ -85,8 +83,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
         val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
         val tokens = try {
             postForm(mapOf("grant_type" to "refresh_token", "client_id" to CLIENT_ID,
-                "refresh_token" to saved.getString("refresh"),
-                "client_secret" to requireX5ClientSecret()))
+                "refresh_token" to saved.getString("refresh")))
         } catch (expired: RetailerSessionExpiredException) {
             sessions.clear()
             signedInState.value = false
@@ -148,8 +145,6 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
 
     private fun base64Url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
-    private fun requireX5ClientSecret(): String = BuildConfig.X5_CLIENT_SECRET.takeIf(String::isNotBlank)
-        ?: throw IllegalStateException("X5 client authentication is not configured in this build")
     private fun deviceId(): String = context.getSharedPreferences("x5_client", Context.MODE_PRIVATE).let { prefs ->
         prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
             check(prefs.edit().putString("device_id", it).commit())
