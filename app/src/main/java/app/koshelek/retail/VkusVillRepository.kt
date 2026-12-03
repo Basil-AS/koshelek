@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.UUID
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -20,11 +21,15 @@ data class VkusVillAccount(val phone: String, val number: String, val balance: S
 
 class VkusVillRepository(private val context: Context, private val sessions: EncryptedSessionStore) {
     private val sessionMutex = Mutex()
-    fun isSignedIn(): Boolean = sessions.read() != null
+    fun isSignedIn(): Boolean {
+        val stored = sessions.read() ?: return false
+        return runCatching { JSONObject(stored).optString("access").isNotBlank() }.getOrDefault(false)
+    }
 
     suspend fun requestOtp(phone: String) = withContext(Dispatchers.IO) { sessionMutex.withLock {
         require(phone.filter(Char::isDigit).length >= 10) { "Введите номер телефона полностью" }
-        val payload = vkusVillOtpAuthPayload(phone, storedCardNumber = null)
+        ensureAnonymousCard()
+        val payload = vkusVillOtpAuthPayload(phone, anonymousCardNumber())
         val body = JSONObject().put("phone", payload.phone).apply {
             payload.number?.let { put("number", it) }
         }
@@ -38,13 +43,15 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
         val payload = result.optJSONObject("data") ?: result
         val access = payload.optString("access_token").ifBlank { payload.optString("token") }
         val refresh = payload.optString("refresh_token")
-        val legacyToken = payload.optString("token")
+        val existing = sessions.read()?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+        val legacyToken = payload.optString("token").ifBlank { existing.optString("anonymousToken") }
         val number = payload.optString("number")
         if (access.isBlank() || refresh.isBlank() || number.isBlank()) {
             throw IllegalStateException("VkusVill не вернул полный набор данных сессии")
         }
-        sessions.write(JSONObject().put("phone", phone).put("number", number).put("access", access)
-            .put("refresh", refresh).put("token", legacyToken).toString())
+        existing.put("phone", phone).put("number", number).put("access", access)
+            .put("refresh", refresh).put("token", legacyToken)
+        sessions.write(existing.toString())
         fetchAccount(false)
     } }
 
@@ -86,7 +93,37 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
         return VkusVillAccount(session.optString("phone"), number, total, history)
     }
 
-    private fun request(method: String, path: String, body: JSONObject?, access: String? = null): JSONObject {
+    /** The official client creates a guest card at startup and sends its token on auth calls. */
+    private fun ensureAnonymousCard() {
+        val stored = sessions.read()?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (!stored?.optString("anonymousToken").isNullOrBlank() && !stored?.optString("anonymousNumber").isNullOrBlank()) return
+        val deviceId = context.getSharedPreferences("vkusvill_device", Context.MODE_PRIVATE).let { prefs ->
+            prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
+                check(prefs.edit().putString("device_id", it).commit())
+            }
+        }
+        val response = requestForm("guest/createAnonymousCard/", mapOf("device_id" to deviceId))
+        val payload = response.optJSONObject("data") ?: response
+        val number = payload.optString("number")
+        val token = payload.optString("token")
+        check(number.isNotBlank() && number != "null" && token.isNotBlank() && token != "null") {
+            "VkusVill не вернул гостевую карту и токен"
+        }
+        val merged = stored ?: JSONObject()
+        merged.put("anonymousNumber", number).put("anonymousToken", token)
+        sessions.write(merged.toString())
+    }
+
+    private fun anonymousCardNumber(): String? = sessions.read()?.let { raw ->
+        runCatching { JSONObject(raw).optString("anonymousNumber").takeIf { it.isNotBlank() && it != "null" } }.getOrNull()
+    }
+
+    private fun requestForm(path: String, fields: Map<String, String>): JSONObject {
+        val formBody = encodeVkusVillForm(fields)
+        return request("POST", path, null, formBody = formBody)
+    }
+
+    private fun request(method: String, path: String, body: JSONObject?, access: String? = null, formBody: String? = null): JSONObject {
         val connection = (URL(BASE + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             instanceFollowRedirects = false
@@ -104,17 +141,18 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
             }.getOrDefault(false)
             setRequestProperty("X-VKUSVILL-VPN-ENABLED", if (vpnEnabled) "1" else "0")
             sessions.read()?.let { stored ->
-                val token = runCatching { JSONObject(stored).optString("token") }.getOrNull().orEmpty()
+                val token = runCatching { JSONObject(stored).let { it.optString("token").ifBlank { it.optString("anonymousToken") } } }.getOrNull().orEmpty()
                 if (token.isNotBlank() && token != "null") setRequestProperty("X-VKUSVILL-TOKEN", token)
             }
             access?.let { setRequestProperty("X-VKUSVILL-TOKEN-ACCESS", it) }
-            if (body != null) {
+            if (body != null || formBody != null) {
                 doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Content-Type", if (formBody != null) "application/x-www-form-urlencoded" else "application/json; charset=utf-8")
             }
         }
         try {
-            if (body != null) connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val requestBody = formBody ?: body?.toString()
+            if (requestBody != null) connection.outputStream.use { it.write(requestBody.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             if (code == 401) throw UnauthorizedException()
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -161,6 +199,9 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
         fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
     }
 }
+
+internal fun encodeVkusVillForm(fields: Map<String, String>): String =
+    fields.entries.joinToString("&") { "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}" }
 
 internal fun formatVkusVillHttpError(
     status: Int,

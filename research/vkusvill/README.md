@@ -6,6 +6,12 @@
 `ru.vkusvill.core.network.services.AuthApi` (8 обфусцированных методов a–h), `Login2Api`, `ui.screens.login.LoginFragmentV2`, `LoginCodeFragmentV2`, `LoginViewModelV2`, `LoginResponse`, `GetAccessTokenBody`, `GetAccessTokenResponse`. Присутствуют `AuthStorage`, `CardNumberInterceptor`, строки PREF_CARD_NUMBER, PREF_REFRESH_TOKEN, PREF_STORED_REFRESH_TOKEN.
 В classes3.dex `core.network.utils.authentication.Authenticator.a` содержит строку refresh-пути и имени заголовка access token, вызывает методы AuthStorage и создаёт `AuthNoLogoutException`. Это подтверждает ветку refresh и работу с хранилищем авторизации, но не доказывает способ его шифрования, контракт входа или конкретный TTL.
 
+### Гостевая карта до OTP (03.12.2026)
+
+В официальном APK `Application.onCreate` читает `DEVICE_ID` из `user_preferences`; если значения нет, генерирует UUID, сохраняет его и присваивает `VvDeviceId.id`. При запуске без телефона либо до инициализации карты `MainActivity` вызывает `MainActivityViewModel.requestCreateAnonymousCard(VvDeviceId.id)`. `UserApi` задаёт `POST guest/createAnonymousCard/` с form-urlencoded полем `device_id`. Ответ `CreateAnonymousCardResponse` содержит `number` и `token`; success-path сохраняет номер в `AppSharedPref` и токен в `SecureSharedPref`. Общий `VkusVillHeadersInterceptor` затем добавляет `X-VKUSVILL-TOKEN`, если токен есть.
+
+Этот конкретный предшествующий шаг отсутствовал в Koshelek при HTTP 406 «Нет обязательных заголовков». Клиент Koshelek теперь создаёт UUID один раз, вызывает тот же endpoint перед OTP и сохраняет гостевые номер/токен в EncryptedSessionStore. **Ещё не подтверждено:** что шаг устранит 406, что endpoint доступен стороннему клиенту, что OTP будет отправлен и что сессия пригодна для предъявления карты. После CI нужна одна проверка на Honor; при отказе не угадывать дополнительные заголовки.
+
 `LoginRepositoryImpl.postOtpAuth` создаёт `OtpAuthBody(phone, number, captcha)`. `number` приходит из необязательного `AppSharedPref.k()` (`PREF_CARD_NUMBER`); при отсутствии сохранённой карты это `null`, который Gson опускает. Koshelek раньше посылал `number: ""`; теперь не включает поле, если значения нет. Исправленное тело проверено на Honor X6: сервер снова вернул HTTP 406 «Нет обязательных заголовков», поэтому устранение 406 и доставка SMS не подтверждены.
 
 ### OTP path recheck, 03.12.2026

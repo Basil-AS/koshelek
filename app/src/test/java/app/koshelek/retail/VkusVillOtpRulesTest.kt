@@ -22,4 +22,9 @@ class VkusVillOtpRulesTest {
     fun treatsBlankOptionalCardNumberAsAbsent() {
         assertNull(vkusVillOtpAuthPayload("+79990000000", " ").number)
     }
+
+    @Test
+    fun encodesOfficialAnonymousCardRequestAsFormData() {
+        assertEquals("device_id=device%2Fwith+space", encodeVkusVillForm(mapOf("device_id" to "device/with space")))
+    }
 }
