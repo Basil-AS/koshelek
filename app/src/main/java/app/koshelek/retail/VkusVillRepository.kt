@@ -24,7 +24,11 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
 
     suspend fun requestOtp(phone: String) = withContext(Dispatchers.IO) { sessionMutex.withLock {
         require(phone.filter(Char::isDigit).length >= 10) { "Введите номер телефона полностью" }
-        request("POST", "v1/user/otp/auth", JSONObject().put("phone", phone).put("number", ""))
+        val payload = vkusVillOtpAuthPayload(phone, storedCardNumber = null)
+        val body = JSONObject().put("phone", payload.phone).apply {
+            payload.number?.let { put("number", it) }
+        }
+        request("POST", "v1/user/otp/auth", body)
         Unit
     } }
 
