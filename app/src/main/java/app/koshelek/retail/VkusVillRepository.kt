@@ -94,7 +94,7 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
             }
         }
         val payload = response.optJSONObject("data") ?: response
-        val total = if (payload.has("total") && !payload.isNull("total")) payload.optDouble("total").toString() else null
+        val total = if (payload.has("total") && !payload.isNull("total")) vkusVillFiniteBalance(payload.optDouble("total")) else null
         val history = buildList {
             val rows = payload.optJSONArray("history") ?: return@buildList
             for (index in 0 until rows.length()) {
@@ -323,3 +323,6 @@ internal fun formatVkusVillHttpError(
     ).joinToString("; ").take(320)
     return "VkusVill HTTP $status${diagnostics.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}"
 }
+
+/** Unknown or non-finite balance is not zero and must never render as NaN or Infinity. */
+internal fun vkusVillFiniteBalance(amount: Double): String? = amount.takeIf(Double::isFinite)?.toString()

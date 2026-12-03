@@ -83,7 +83,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
         val saved = JSONObject(sessions.read() ?: throw IllegalStateException("Войдите в X5 ID"))
         val tokens = try {
             postForm(mapOf("grant_type" to "refresh_token", "client_id" to CLIENT_ID,
-                "refresh_token" to saved.getString("refresh")))
+                "refresh_token" to saved.getString("refresh")), refreshRequest = true)
         } catch (expired: RetailerSessionExpiredException) {
             sessions.clear()
             signedInState.value = false
@@ -97,7 +97,7 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
         return access
     }
 
-    private fun postForm(fields: Map<String, String>): JSONObject {
+    private fun postForm(fields: Map<String, String>, refreshRequest: Boolean = false): JSONObject {
         val connection = (URL(TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             instanceFollowRedirects = false
@@ -113,31 +113,20 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             connection.setFixedLengthStreamingMode(bodyBytes.size)
             connection.outputStream.use { it.write(bodyBytes) }
             val status = connection.responseCode
+            // A gateway can return large HTML/error bodies. Token responses are small by contract.
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (status == 401) throw RetailerSessionExpiredException("X5 ID")
-            if (status !in 200..299) {
-                val detail = runCatching { JSONObject(text).let { body ->
-                    sequenceOf("error_description", "error", "message", "detail")
-                        .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
-                } }.getOrNull().orEmpty().take(240)
-                val htmlDetail = if (detail.isBlank() && connection.contentType.orEmpty().contains("html", ignoreCase = true)) {
-                    text.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
-                        .replace(Regex("(?s)<[^>]*>"), " ")
-                        .replace(Regex("\\s+"), " ").trim().take(140)
-                } else ""
-                val responseType = connection.contentType?.substringBefore(';')?.take(60)
-                val authChallenge = connection.getHeaderField("WWW-Authenticate")?.take(100)
-                val requestId = sequenceOf("X-Request-ID", "X-Correlation-ID", "X-Trace-ID")
-                    .mapNotNull(connection::getHeaderField).firstOrNull()?.take(100)
-                val diagnostics = listOfNotNull(
-                    detail.takeIf(String::isNotBlank) ?: htmlDetail.takeIf(String::isNotBlank),
-                    responseType?.let { "type=$it" },
-                    authChallenge?.let { "auth=$it" },
-                    requestId?.let { "request=$it" },
-                ).joinToString("; ").take(260)
-                throw IllegalStateException("X5 ID HTTP $status${diagnostics.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()}")
-            }
+                ?.bufferedReader()?.use { reader ->
+                    val result = StringBuilder()
+                    val buffer = CharArray(2048)
+                    while (result.length < X5_MAX_RESPONSE_CHARS) {
+                        val count = reader.read(buffer, 0, minOf(buffer.size, X5_MAX_RESPONSE_CHARS - result.length))
+                        if (count < 0) break
+                        result.append(buffer, 0, count)
+                    }
+                    result.toString()
+                }.orEmpty()
+            if (status == 401) throw x5UnauthorizedException(refreshRequest, text)
+            if (status !in 200..299) throw IllegalStateException(x5SafeHttpError(status, text))
             return JSONObject(text)
         } finally { connection.disconnect() }
     }
@@ -152,11 +141,34 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
     }
 
     private companion object {
+        const val X5_MAX_RESPONSE_CHARS = 16_384
         const val CLIENT_ID = "tcx_mob"
         const val AUTH_ENDPOINT = "https://id.x5.ru/auth/realms/ssox5id/protocol/openid-connect/auth"
         const val TOKEN_ENDPOINT = "https://id.x5.ru/auth/realms/ssox5id/protocol/openid-connect/token"
     }
 }
+
+internal fun x5UnauthorizedException(refreshRequest: Boolean, responseBody: String): IllegalStateException =
+    if (refreshRequest) RetailerSessionExpiredException("X5 ID")
+    else IllegalStateException(x5SafeHttpError(401, responseBody))
+
+/** Keep only allowlisted protocol codes. Never show arbitrary HTML, error_description, or headers in UI. */
+internal fun x5SafeHttpError(status: Int, responseBody: String): String {
+    val code = x5OAuthErrorCode(responseBody)
+    return "X5 ID HTTP $status" + if (status == 401 || code != "unauthorized") ": $code" else ""
+}
+
+/** OAuth error values are protocol identifiers; descriptions can contain server data or credentials. */
+internal fun x5OAuthErrorCode(responseBody: String): String {
+    val error = Regex("\"error\"\\s*:\\s*\"([a-z_]+)\"")
+        .find(responseBody)?.groupValues?.getOrNull(1).orEmpty()
+    return error.takeIf { it in X5_OAUTH_ERROR_CODES } ?: "unauthorized"
+}
+
+private val X5_OAUTH_ERROR_CODES = setOf(
+    "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client",
+    "unsupported_grant_type", "invalid_scope", "server_error", "temporarily_unavailable",
+)
 
 internal object X5DeviceIdEncoder {
     private const val ENCRYPTION_KEY = "SAyzP3MvtBs3XgnLCrOxHRLeGWol3IEy" // gitleaks:allow -- Public device-ID encoding constant from the distributed X5 client, not a service credential.

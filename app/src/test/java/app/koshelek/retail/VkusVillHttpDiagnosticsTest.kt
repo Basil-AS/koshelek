@@ -24,6 +24,15 @@ class VkusVillHttpDiagnosticsTest {
     }
 
     @Test
+    fun rejectsNonFiniteBalanceInsteadOfDisplayingNaNOrInfinity() {
+        assertTrue(vkusVillFiniteBalance(Double.NaN) == null)
+        assertTrue(vkusVillFiniteBalance(Double.POSITIVE_INFINITY) == null)
+        assertTrue(vkusVillFiniteBalance(Double.NEGATIVE_INFINITY) == null)
+        assertTrue(vkusVillFiniteBalance(12.5) == "12.5")
+        assertTrue(vkusVillFiniteBalance(0.0) == "0.0")
+    }
+
+    @Test
     fun handlesEmptyErrorResponse() {
         assertTrue(formatVkusVillHttpError(406, "", null, null).contains("VkusVill HTTP 406"))
     }

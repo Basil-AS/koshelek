@@ -1,5 +1,7 @@
 package app.koshelek.wallet
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,12 +35,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.koshelek.security.ManualCardCipher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -242,6 +246,33 @@ fun CardEditorScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var scannerOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var importingImage by remember { mutableStateOf(false) }
+    var importedSnapshot by remember { mutableStateOf(false) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !importingImage) {
+            importingImage = true
+            scope.launch {
+                try {
+                    val decoded = readBarcodeFromImage(context, uri)
+                    format = decoded.format
+                    value = decoded.value
+                    importedSnapshot = true
+                    error = null
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (failure: Exception) {
+                    error = if (failure is IllegalArgumentException) {
+                        failure.message ?: "Не удалось распознать изображение"
+                    } else {
+                        "Не удалось прочитать изображение. Попробуйте другое"
+                    }
+                } finally {
+                    importingImage = false
+                }
+            }
+        }
+    }
     val valid = name.isNotBlank() && name.length <= ManualCardRepository.MAX_NAME_LENGTH &&
         value.isNotEmpty() && value.length <= ManualCardCipher.MAX_VALUE_LENGTH
 
@@ -253,8 +284,27 @@ fun CardEditorScreen(
         item { TextButton(onClick = onCancel, enabled = !saving) { Text("←  Назад") } }
         item { Text(if (initial == null) "Новая карта" else "Изменить карту", style = MaterialTheme.typography.displaySmall) }
         item {
-            OutlinedButton(onClick = { scannerOpen = true }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { scannerOpen = true }, enabled = !saving && !importingImage,
+                modifier = Modifier.fillMaxWidth()) {
                 Text("Сканировать штрихкод")
+            }
+        }
+        item {
+            OutlinedButton(
+                onClick = { imagePicker.launch(arrayOf("image/*")) },
+                enabled = !saving && !importingImage,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (importingImage) "Распознавание…" else "Загрузить QR/штрихкод из изображения")
+            }
+        }
+        if (importedSnapshot) {
+            item {
+                Text(
+                    "Проверьте распознанный код перед сохранением. Это статическая копия: динамические и одноразовые коды магазинов могут перестать действовать.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         item {
@@ -302,7 +352,7 @@ fun CardEditorScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onCancel, enabled = !saving) { Text("Отмена") }
                 Button(
-                    enabled = valid && !saving,
+                    enabled = valid && !saving && !importingImage,
                     onClick = {
                         saving = true
                         error = null

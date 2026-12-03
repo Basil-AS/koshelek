@@ -28,6 +28,38 @@ class X5SessionRulesTest {
         assertEquals("X-Authorization", X5_LOYALTY_AUTH_HEADER)
     }
 
+    @Test
+    fun exposesOnlyAllowlistedOAuthErrorCode() {
+        val exchangeFailure = x5UnauthorizedException(
+            refreshRequest = false,
+            responseBody = """{"error":"invalid_client","error_description":"secret access token"}""",
+        )
+        assertEquals("X5 ID HTTP 401: invalid_client", exchangeFailure.message)
+        assertTrue("secret access token" !in exchangeFailure.message.orEmpty())
+        assertFailsWith<RetailerSessionExpiredException> {
+            throw x5UnauthorizedException(refreshRequest = true, responseBody = "")
+        }
+        assertEquals("unauthorized", x5OAuthErrorCode(
+            """{"error":"token=private-value","error_description":"private data"}""",
+        ))
+        assertEquals("unauthorized", x5OAuthErrorCode("not-json"))
+    }
+
+    @Test
+    fun redactsArbitraryHttpErrorPayloads() {
+        val secret = "secret_access_token=do-not-show"
+        assertEquals("X5 ID HTTP 400: invalid_grant", x5SafeHttpError(
+            400, """{"error":"invalid_grant","error_description":"$secret"}""",
+        ))
+        assertEquals("X5 ID HTTP 403", x5SafeHttpError(
+            403, "<html><body>$secret</body></html>",
+        ))
+        assertEquals("X5 ID HTTP 429", x5SafeHttpError(
+            429, """{"message":"$secret","request_id":"private"}""",
+        ))
+        assertEquals("X5 ID HTTP 401: unauthorized", x5SafeHttpError(401, "not json"))
+    }
+
     private val started = 1_000L
 
     @Test
