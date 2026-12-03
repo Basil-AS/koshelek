@@ -1,13 +1,17 @@
 package app.koshelek
 
 import android.content.Intent
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import app.koshelek.wallet.CardEditorViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -36,6 +40,49 @@ class MainActivityLaunchTest {
                 assertEquals("0001200456AbC", activity.cardEditor.barcode)
             }
         }
+    }
+
+    @Test
+    fun bottomTabsExposeTheirNamesAndClickActionsTogether() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitUi("Wallet tab is missing its accessible name") {
+                automation.rootInActiveWindow?.findAccessibleNode { node ->
+                    node.isSelected && node.contentDescription?.toString() == "Карты"
+                } != null
+            }
+            awaitUi("Settings tab is missing its accessible name") {
+                automation.rootInActiveWindow?.findAccessibleNode { node ->
+                    node.isClickable && node.contentDescription?.toString() == "Настройки"
+                } != null
+            }
+            val settingsTab = checkNotNull(automation.rootInActiveWindow?.findAccessibleNode { node ->
+                node.isClickable && node.contentDescription?.toString() == "Настройки"
+            })
+            assertTrue(settingsTab.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            awaitUi("Named settings tab did not open settings") {
+                automation.rootInActiveWindow?.findAccessibleNode { node ->
+                    node.text?.toString() == "Настройки" && !node.isClickable
+                } != null
+            }
+        }
+    }
+
+    private fun AccessibilityNodeInfo.findAccessibleNode(matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+        if (isVisibleToUser && matches(this)) return this
+        for (index in 0 until childCount) {
+            getChild(index)?.findAccessibleNode(matches)?.let { return it }
+        }
+        return null
+    }
+
+    private fun awaitUi(message: String, condition: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 8_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (condition()) return
+            SystemClock.sleep(100)
+        }
+        assertTrue(message, condition())
     }
 
     @Test

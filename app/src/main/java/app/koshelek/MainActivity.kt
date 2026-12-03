@@ -21,7 +21,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import app.koshelek.design.KoshelekTheme
@@ -103,9 +108,20 @@ private fun KoshelekApp(
             if (route == null) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     Destination.entries.forEach { item ->
+                        val isSelected = destination == item
+                        val selectTab = { destination = item }
                         NavigationBarItem(
-                            selected = destination == item,
-                            onClick = { destination = item },
+                            selected = isSelected,
+                            modifier = Modifier.clearAndSetSemantics {
+                                contentDescription = item.label
+                                role = Role.Tab
+                                selected = isSelected
+                                onClick {
+                                    selectTab()
+                                    true
+                                }
+                            },
+                            onClick = selectTab,
                             colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
                             icon = {
                                 Text(
