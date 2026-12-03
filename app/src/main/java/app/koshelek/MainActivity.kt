@@ -23,16 +23,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModelProvider
 import app.koshelek.design.KoshelekTheme
 import app.koshelek.settings.SettingsScreen
 import app.koshelek.wallet.CardDetailsScreen
 import app.koshelek.wallet.CardEditorScreen
 import app.koshelek.wallet.CardLoadStateScreen
+import app.koshelek.wallet.CardEditorViewModel
 import app.koshelek.wallet.ManualCardRepository
 import app.koshelek.wallet.WalletCardsState
 import app.koshelek.wallet.WalletScreen
 
 class MainActivity : ComponentActivity() {
+    internal val cardEditor by lazy { ViewModelProvider(this)[CardEditorViewModel::class.java] }
     private var x5Result by mutableStateOf<String?>(null)
     private var x5ResultGeneration by mutableIntStateOf(0)
 
@@ -44,7 +47,7 @@ class MainActivity : ComponentActivity() {
         val app = application as KoshelekApplication
         setContent {
             KoshelekTheme {
-                KoshelekApp(app.cardRepository, app, x5Result, x5ResultGeneration)
+                KoshelekApp(app.cardRepository, app, cardEditor, x5Result, x5ResultGeneration)
             }
         }
     }
@@ -70,6 +73,7 @@ private enum class Destination(val label: String) {
 private fun KoshelekApp(
     repository: ManualCardRepository,
     application: KoshelekApplication,
+    cardEditor: CardEditorViewModel,
     x5Result: String?,
     x5ResultGeneration: Int,
 ) {
@@ -80,14 +84,19 @@ private fun KoshelekApp(
     val cardsState by cardsFlow.collectAsState(initial = WalletCardsState.Loading)
     val cards = (cardsState as? WalletCardsState.Ready)?.cards.orEmpty()
 
+    fun navigateTo(nextRoute: String?) {
+        cardEditor.clear()
+        route = nextRoute
+    }
+
     androidx.compose.runtime.LaunchedEffect(x5ResultGeneration) {
         if (x5Result != null) {
-            route = null
+            navigateTo(null)
             destination = Destination.Settings
         }
     }
 
-    BackHandler(enabled = route != null) { route = null }
+    BackHandler(enabled = route != null) { navigateTo(null) }
 
     Scaffold(
         bottomBar = {
@@ -116,39 +125,41 @@ private fun KoshelekApp(
         when {
             route == "add" -> CardEditorScreen(
                 initial = null,
+                editor = cardEditor,
                 modifier = Modifier.padding(padding),
-                onCancel = { route = null },
+                onCancel = { navigateTo(null) },
                 onSave = { draft ->
                     repository.save(draft)
-                    route = null
+                    navigateTo(null)
                 },
             )
 
             route?.startsWith("edit:") == true -> {
                 val card = cards.firstOrNull { it.id == route?.removePrefix("edit:") }
-                if (card == null) CardLoadStateScreen(cardsState, Modifier.padding(padding), { route = null }, { reload++ })
+                if (card == null) CardLoadStateScreen(cardsState, Modifier.padding(padding), { navigateTo(null) }, { reload++ })
                 else CardEditorScreen(
                     initial = card,
+                    editor = cardEditor,
                     modifier = Modifier.padding(padding),
-                    onCancel = { route = "card:${card.id}" },
+                    onCancel = { navigateTo("card:${card.id}") },
                     onSave = { draft ->
                         repository.save(draft)
-                        route = "card:${card.id}"
+                        navigateTo("card:${card.id}")
                     },
                 )
             }
 
             route?.startsWith("card:") == true -> {
                 val card = cards.firstOrNull { it.id == route?.removePrefix("card:") }
-                if (card == null) CardLoadStateScreen(cardsState, Modifier.padding(padding), { route = null }, { reload++ })
+                if (card == null) CardLoadStateScreen(cardsState, Modifier.padding(padding), { navigateTo(null) }, { reload++ })
                 else CardDetailsScreen(
                     card = card,
                     modifier = Modifier.padding(padding),
-                    onBack = { route = null },
-                    onEdit = { route = "edit:${card.id}" },
+                    onBack = { navigateTo(null) },
+                    onEdit = { navigateTo("edit:${card.id}") },
                     onDelete = {
                         repository.delete(card.id)
-                        route = null
+                        navigateTo(null)
                     },
                 )
             }
@@ -157,7 +168,7 @@ private fun KoshelekApp(
                 state = cardsState,
                 cards = cards,
                 modifier = Modifier.padding(padding),
-                onAdd = { route = "add" },
+                onAdd = { navigateTo("add") },
                 onOpen = { route = "card:${it.id}" },
                 onRetry = { reload++ },
             )
