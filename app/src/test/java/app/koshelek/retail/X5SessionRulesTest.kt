@@ -28,6 +28,23 @@ class X5SessionRulesTest {
         assertEquals("X-Authorization", X5_LOYALTY_AUTH_HEADER)
     }
 
+    @Test
+    fun exposesOnlyAllowlistedOAuthErrorCode() {
+        val exchangeFailure = x5UnauthorizedException(
+            refreshRequest = false,
+            responseBody = """{"error":"invalid_client","error_description":"secret access token"}""",
+        )
+        assertEquals("X5 ID HTTP 401: invalid_client", exchangeFailure.message)
+        assertTrue("secret access token" !in exchangeFailure.message.orEmpty())
+        assertFailsWith<RetailerSessionExpiredException> {
+            throw x5UnauthorizedException(refreshRequest = true, responseBody = "")
+        }
+        assertEquals("unauthorized", x5OAuthErrorCode(
+            """{"error":"token=private-value","error_description":"private data"}""",
+        ))
+        assertEquals("unauthorized", x5OAuthErrorCode("not-json"))
+    }
+
     private val started = 1_000L
 
     @Test
