@@ -37,6 +37,7 @@ private const val MAGNIT_WEB_URL = "https://my.magnit.ru/"
 fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var profile by remember { mutableStateOf<MagnitIdProfile?>(null) }
+    var savedSession by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val loyalty by repository.loyalty.collectAsState()
@@ -45,13 +46,16 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
     LaunchedEffect(repository) {
         busy = true
         try {
-            if (withContext(Dispatchers.IO) { repository.isSignedIn() }) {
+            savedSession = withContext(Dispatchers.IO) { repository.isSignedIn() }
+            if (savedSession) {
                 profile = repository.refreshProfile()
                 repository.refreshLoyaltyData()
             }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            savedSession = withContext(Dispatchers.IO) { repository.isSignedIn() }
+            if (!savedSession) profile = null
             message = error.message ?: "Не удалось загрузить данные Магнита"
         } finally { busy = false }
     }
@@ -66,8 +70,13 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
     Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Магнит", style = MaterialTheme.typography.titleLarge)
-            if (profile != null) {
-                Text("Magnit ID · ${profile!!.name?.let { "$it · " }.orEmpty()}${profile!!.phone}")
+            if (savedSession || profile != null) {
+                profile?.let { user ->
+                    Text("Magnit ID · ${user.name?.let { "$it · " }.orEmpty()}${user.phone}")
+                } ?: Text(
+                    "Данные сессии сохранены, но профиль не загрузился. Повторите запрос или выйдите.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 loyalty?.let { card ->
                     Text("Карта Магнита${card.status?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.titleMedium)
                     card.qrPayload?.let { payload -> CardBarcode(CardFormat.QR_CODE, payload) }
@@ -90,7 +99,7 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
                 } }) { Text("Обновить") }
                 OutlinedButton(enabled = !busy, onClick = { busy = true; scope.launch {
                     runCatching { repository.signOut() }
-                        .onSuccess { profile = null; message = null }
+                        .onSuccess { profile = null; savedSession = false; message = null }
                         .onFailure {
                             if (it is CancellationException) throw it
                             message = it.message ?: "Не удалось выйти"
