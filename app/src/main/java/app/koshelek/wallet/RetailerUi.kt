@@ -22,7 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.koshelek.R
 
-/** Offline brand identifiers. Four icons are extracted from original app assets; others use clean initials. */
+/** Offline retailer icons from original app assets. Adjacent text provides the accessible name. */
 @Composable
 fun RetailerLogo(brand: RetailerBrand, size: Dp = 48.dp) {
     val drawable = when (brand) {
@@ -38,41 +38,37 @@ fun RetailerLogo(brand: RetailerBrand, size: Dp = 48.dp) {
         RetailerBrand.VKUSVILL -> R.drawable.brand_vkusvill
         RetailerBrand.MAGNIT -> R.drawable.brand_magnit
         RetailerBrand.LENTA -> R.drawable.brand_lenta
-        else -> null
+        RetailerBrand.PYATEROCHKA -> R.drawable.brand_pyaterochka
+        RetailerBrand.DIXY -> R.drawable.brand_dixy
+        RetailerBrand.SPAR -> R.drawable.brand_spar
+        RetailerBrand.AUCHAN -> R.drawable.brand_auchan
+        RetailerBrand.VINLAB -> R.drawable.brand_vinlab
+        RetailerBrand.BRISTOL -> R.drawable.brand_bristol
+        RetailerBrand.MAGNOLIA -> R.drawable.brand_magnolia
+        RetailerBrand.KRASNOE_BELOE -> R.drawable.brand_krasnoe_beloe
+        RetailerBrand.ULYBKA_RADUGI -> R.drawable.brand_ulybka_radugi
+        RetailerBrand.OTHER -> null
     }
     val shape = RoundedCornerShape(size * 0.24f)
     if (drawable != null) {
         Image(
             painter = painterResource(drawable),
-            contentDescription = brand.label,
+            contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(size).clip(shape),
         )
     } else {
-        val background = when (brand) {
-            RetailerBrand.PYATEROCHKA -> Color(0xFFE62825)
-            RetailerBrand.DIXY -> Color(0xFFEE8022)
-            RetailerBrand.SPAR -> Color(0xFF087A33)
-            RetailerBrand.AUCHAN -> Color(0xFFCD151B)
-            RetailerBrand.VINLAB -> Color(0xFF673A6B)
-            RetailerBrand.BRISTOL -> Color(0xFF3174A1)
-            RetailerBrand.MAGNOLIA -> Color(0xFF166B45)
-            RetailerBrand.KRASNOE_BELOE -> Color(0xFFB91C1C)
-            RetailerBrand.ULYBKA_RADUGI -> Color(0xFF8060AB)
-            else -> MaterialTheme.colorScheme.primaryContainer
-        }
-        val foreground = if (brand == RetailerBrand.OTHER) MaterialTheme.colorScheme.onPrimaryContainer else Color.White
         Surface(
-            modifier = Modifier.size(size),
+            modifier = Modifier.size(size).clearAndSetSemantics {},
             shape = shape,
-            color = background,
+            color = MaterialTheme.colorScheme.primaryContainer,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
-                    brand.monogram,
+                    "▤",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = foreground,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
         }
