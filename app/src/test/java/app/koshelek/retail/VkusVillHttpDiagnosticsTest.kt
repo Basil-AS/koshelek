@@ -69,4 +69,20 @@ class VkusVillHttpDiagnosticsTest {
         assertFalse(error.contains("private"))
         assertFalse(error.contains("hidden"))
     }
+
+    @Test
+    fun extractsAllowlistedMessageFromNestedResponseEnvelope() {
+        val fields = mapOf(
+            "response_code" to 400,
+            "response_message" to mapOf("message" to "invalid request", "debug" to "private +79123456789"),
+            "response_data" to mapOf("phone" to "+79123456789"),
+        )
+
+        val detail = extractVkusVillNestedErrorDetail(fields).orEmpty()
+        val error = formatVkusVillHttpError(400, "", "application/json", null, detail)
+
+        assertTrue(error.contains("invalid request"))
+        assertFalse(error.contains("private"))
+        assertFalse(error.contains("+79123456789"))
+    }
 }

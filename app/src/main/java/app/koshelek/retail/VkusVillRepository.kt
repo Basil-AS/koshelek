@@ -174,7 +174,7 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
                         val topLevel = body.keys().asSequence().associateWith { key ->
                             diagnosticString(body, key).orEmpty()
                         }
-                        firstVkusVillHttpErrorDetail(topLevel)
+                        extractVkusVillNestedErrorDetail(body.toVkusVillDiagnosticMap())
                             ?: body.optJSONArray("errors")?.let { errors ->
                                 (0 until errors.length()).mapNotNull(errors::optJSONObject)
                                     .asSequence().map { item ->
@@ -224,9 +224,54 @@ internal fun vkusVillOtpConfirmPayload(phone: String, otp: String, storedCardNum
     VkusVillOtpConfirmPayload(phone, otp, storedCardNumber?.takeIf(String::isNotBlank), isNews = 0)
 
 internal fun firstVkusVillHttpErrorDetail(fields: Map<String, String>): String? =
-    sequenceOf("message", "errorMessage", "error_description", "error", "detail", "title", "reason", "description", "code", "errorCode")
+    sequenceOf("message", "response_message", "errorMessage", "error_description", "error", "detail", "title", "reason", "description", "code", "errorCode")
         .mapNotNull { key -> fields[key]?.takeIf { it.isNotBlank() && it != "null" } }
         .firstOrNull()
+
+/** Extract only known error fields from the API's nested error envelope; never surface arbitrary response data. */
+internal fun extractVkusVillNestedErrorDetail(fields: Map<String, Any?>, depth: Int = 0): String? {
+    require(depth <= 3)
+    val scalarFields = fields.mapValues { (_, value) ->
+        when (value) {
+            is String, is Number, is Boolean -> value.toString()
+            else -> ""
+        }
+    }
+    firstVkusVillHttpErrorDetail(scalarFields)?.let { return it }
+    if (depth == 3) return null
+    for (key in listOf("response_message", "errors", "error")) {
+        when (val nested = fields[key]) {
+            is Map<*, *> -> {
+                val nestedFields = nested.entries.mapNotNull { (name, value) ->
+                    (name as? String)?.let { it to value }
+                }.toMap()
+                extractVkusVillNestedErrorDetail(nestedFields, depth + 1)?.let { return it }
+            }
+            is List<*> -> for (item in nested) {
+                val nestedFields = (item as? Map<*, *>)?.entries?.mapNotNull { (name, value) ->
+                    (name as? String)?.let { it to value }
+                }?.toMap() ?: continue
+                extractVkusVillNestedErrorDetail(nestedFields, depth + 1)?.let { return it }
+            }
+        }
+    }
+    return null
+}
+
+private fun JSONObject.toVkusVillDiagnosticMap(): Map<String, Any?> = keys().asSequence().associateWith { key ->
+    when (val value = opt(key)) {
+        null -> null
+        is JSONObject -> value.toVkusVillDiagnosticMap()
+        is org.json.JSONArray -> (0 until value.length()).map { index ->
+            when (val item = value.opt(index)) {
+                is JSONObject -> item.toVkusVillDiagnosticMap()
+                is org.json.JSONArray -> emptyList<Any?>()
+                else -> item
+            }
+        }
+        else -> value
+    }
+}
 
 internal fun formatVkusVillHttpError(
     status: Int,
