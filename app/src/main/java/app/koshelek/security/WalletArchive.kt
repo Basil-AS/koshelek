@@ -43,7 +43,7 @@ internal object WalletArchive {
             cipher.init(Cipher.ENCRYPT_MODE, deriveKey(password, salt), GCMParameterSpec(TAG_BITS, iv))
             cipher.updateAAD(header(salt, iv, VERSION))
             val ciphertext = cipher.doFinal(plaintext)
-            return (header(salt, iv) + ciphertext).also {
+            return (header(salt, iv, VERSION) + ciphertext).also {
                 require(it.size <= MAX_ARCHIVE_BYTES) { "Архив слишком большой" }
             }
         } finally {
