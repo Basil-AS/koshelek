@@ -87,8 +87,6 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
                 "refresh_token" to saved.getString("refresh")))
         } catch (expired: RetailerSessionExpiredException) {
             sessions.clear()
-            loyaltyState.value = null
-            pyaterochkaCardState.value = null
             signedInState.value = false
             throw expired
         }
