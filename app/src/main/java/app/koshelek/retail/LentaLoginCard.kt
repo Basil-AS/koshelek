@@ -1,17 +1,18 @@
 package app.koshelek.retail
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,19 +20,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
+private const val LENTA_WEB_URL = "https://lenta.com/"
+
 @Composable
 fun LentaLoginCard(repository: LentaRepository, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val signedIn by repository.signedIn.collectAsState()
     val loyaltyData by repository.loyaltyData.collectAsState()
     val scope = rememberCoroutineScope()
-    var phone by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var awaitingCode by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -71,7 +71,7 @@ fun LentaLoginCard(repository: LentaRepository, modifier: Modifier = Modifier) {
                 OutlinedButton(enabled = !busy, onClick = { scope.launch {
                     busy = true
                     runCatching { repository.signOut() }
-                        .onSuccess { awaitingCode = false; code = ""; message = "Вы вышли из Ленты" }
+                        .onSuccess { message = "Вы вышли из Ленты" }
                         .onFailure {
                             if (it is CancellationException) throw it
                             message = it.message ?: "Не удалось выйти"
@@ -81,50 +81,15 @@ fun LentaLoginCard(repository: LentaRepository, modifier: Modifier = Modifier) {
                     Text("Выйти")
                 }
             } else {
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it.filter { char -> char.isDigit() || char == '+' }.take(16) },
-                    label = { Text("Телефон в международном формате") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    enabled = !busy && !awaitingCode,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (awaitingCode) {
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it.filter(Char::isDigit).take(8) },
-                        label = { Text("Код из SMS") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Button(enabled = !busy, onClick = { scope.launch {
-                        busy = true
-                        runCatching { repository.verifyCode(phone, code) }
-                            .onSuccess { awaitingCode = false; code = ""; message = "Вход в Ленту выполнен" }
-                            .onFailure {
-                                if (it is CancellationException) throw it
-                                message = it.message ?: "Не удалось проверить код"
-                            }
-                        busy = false
-                    } }) { Text("Войти") }
-                    OutlinedButton(enabled = !busy, onClick = { awaitingCode = false; code = ""; message = null }) {
-                        Text("Изменить номер")
-                    }
-                } else {
-                    Button(enabled = !busy, onClick = { scope.launch {
-                        busy = true
-                        runCatching { repository.sendCode(phone) }
-                            .onSuccess { awaitingCode = true; message = "Код отправлен Лентой" }
-                            .onFailure {
-                                if (it is CancellationException) throw it
-                                message = it.message ?: "Лента не отправила код"
-                            }
-                        busy = false
-                    } }) { Text(if (busy) "Запрос…" else "Получить код") }
-                }
-                Text("Код отправляет Лента. Проверка входа с реальным аккаунтом ещё не завершена.", style = MaterialTheme.typography.bodySmall)
+                Text("Вход внутри Koshelek пока недоступен: сервер отклоняет запрос до SMS. Используйте официальный сайт; браузерная сессия не переносится в Koshelek.",
+                    style = MaterialTheme.typography.bodySmall)
             }
+            OutlinedButton(onClick = {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LENTA_WEB_URL))) }
+                    .onFailure { message = it.message ?: "Не удалось открыть сайт Ленты" }
+            }) { Text("Открыть Ленту Онлайн") }
+            Text("Сайт откроется в браузере. Вход, карта и бонусы не импортируются в Koshelek.",
+                style = MaterialTheme.typography.bodySmall)
             message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         }
     }
