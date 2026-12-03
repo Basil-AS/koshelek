@@ -8,6 +8,9 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import kotlinx.coroutines.flow.Flow
 
 @Entity(
@@ -19,6 +22,7 @@ data class ManualCardEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val encryptedPayload: ByteArray,
+    val retailerId: String? = null,
 )
 
 @Dao
@@ -45,7 +49,16 @@ interface ManualCardDao {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [ManualCardEntity::class], version = 1, exportSchema = true)
+@Database(entities = [ManualCardEntity::class], version = 2, exportSchema = true)
 abstract class WalletDatabase : RoomDatabase() {
     abstract fun manualCards(): ManualCardDao
+
+    companion object {
+        /** Add optional brand metadata without touching existing encrypted card payloads. */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE manual_cards ADD COLUMN retailerId TEXT")
+            }
+        }
+    }
 }
