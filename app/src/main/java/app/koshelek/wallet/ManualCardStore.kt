@@ -1,5 +1,6 @@
 package app.koshelek.wallet
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -23,14 +24,15 @@ data class ManualCardEntity(
     val updatedAt: Long,
     val encryptedPayload: ByteArray,
     val retailerId: String? = null,
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
 )
 
 @Dao
 interface ManualCardDao {
-    @Query("SELECT * FROM manual_cards ORDER BY name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM manual_cards ORDER BY favorite DESC, name COLLATE NOCASE ASC")
     suspend fun getAll(): List<ManualCardEntity>
 
-    @Query("SELECT * FROM manual_cards ORDER BY name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM manual_cards ORDER BY favorite DESC, name COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<ManualCardEntity>>
 
     @Query("SELECT COUNT(*) FROM manual_cards")
@@ -45,11 +47,14 @@ interface ManualCardDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(card: ManualCardEntity): Long
 
+    @Query("UPDATE manual_cards SET favorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: String, favorite: Boolean): Int
+
     @Query("DELETE FROM manual_cards WHERE id = :id")
     suspend fun delete(id: String)
 }
 
-@Database(entities = [ManualCardEntity::class], version = 2, exportSchema = true)
+@Database(entities = [ManualCardEntity::class], version = 3, exportSchema = true)
 abstract class WalletDatabase : RoomDatabase() {
     abstract fun manualCards(): ManualCardDao
 
@@ -58,6 +63,12 @@ abstract class WalletDatabase : RoomDatabase() {
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(connection: SQLiteConnection) {
                 connection.execSQL("ALTER TABLE manual_cards ADD COLUMN retailerId TEXT")
+            }
+        }
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE manual_cards ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
