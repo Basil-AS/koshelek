@@ -1,5 +1,7 @@
 package app.koshelek.settings
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.koshelek.KoshelekApplication
@@ -91,9 +94,11 @@ fun SettingsScreen(
 
 @Composable
 private fun VkusVillLoginCard(repository: VkusVillRepository) {
+    val context = LocalContext.current
     var phone by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
     var awaitingOtp by remember { mutableStateOf(false) }
+    var signedIn by remember { mutableStateOf(false) }
     var account by remember { mutableStateOf<VkusVillAccount?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -108,6 +113,8 @@ private fun VkusVillLoginCard(repository: VkusVillRepository) {
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
+                    signedIn = withContext(Dispatchers.IO) { repository.isSignedIn() }
+                    if (!signedIn) account = null
                     message = error.message ?: "Не удалось выполнить запрос. Попробуйте ещё раз."
                 } finally {
                     busy = false
@@ -119,10 +126,13 @@ private fun VkusVillLoginCard(repository: VkusVillRepository) {
     LaunchedEffect(repository) {
         busy = true
         try {
-            if (withContext(Dispatchers.IO) { repository.isSignedIn() }) account = repository.refreshAccount()
+            signedIn = withContext(Dispatchers.IO) { repository.isSignedIn() }
+            if (signedIn) account = repository.refreshAccount()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            signedIn = withContext(Dispatchers.IO) { repository.isSignedIn() }
+            if (!signedIn) account = null
             message = error.message ?: "Не удалось загрузить данные ВкусВилл"
         } finally {
             busy = false
@@ -133,24 +143,31 @@ private fun VkusVillLoginCard(repository: VkusVillRepository) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("ВкусВилл", style = MaterialTheme.typography.titleLarge)
             val current = account
-            if (current != null) {
-                Text("Вход выполнен · ${current.phone}", style = MaterialTheme.typography.bodyMedium)
-                Text("Номер карты: ${current.number}", style = MaterialTheme.typography.bodyLarge)
-                Text("Номер получен. Кассовый сценарий ВкусВилл пока не подтверждён.", style = MaterialTheme.typography.bodySmall)
-                current.balance?.let { Text("Бонусный баланс: $it", style = MaterialTheme.typography.headlineSmall) }
-                if (current.balance == null) Text("Сервер не вернул бонусный баланс.")
-                current.history.take(5).forEach { entry ->
-                    Text(entry.title, style = MaterialTheme.typography.titleSmall)
-                    entry.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    entry.value?.let { Text("Бонусы: $it", style = MaterialTheme.typography.bodyMedium) }
+            if (signedIn) {
+                Text(current?.let { "Вход выполнен · ${it.phone}" } ?: "Вход выполнен.",
+                    style = MaterialTheme.typography.bodyMedium)
+                if (current == null) {
+                    Text("Сессия сохранена, но данные карты и бонусов пока не загрузились.",
+                        style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("Номер карты: ${current.number}", style = MaterialTheme.typography.bodyLarge)
+                    Text("Номер получен. Кассовый сценарий ВкусВилл пока не подтверждён.", style = MaterialTheme.typography.bodySmall)
+                    current.balance?.let { Text("Бонусный баланс: $it", style = MaterialTheme.typography.headlineSmall) }
+                    if (current.balance == null) Text("Сервер не вернул бонусный баланс.")
+                    current.history.take(5).forEach { entry ->
+                        Text(entry.title, style = MaterialTheme.typography.titleSmall)
+                        entry.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        entry.value?.let { Text("Бонусы: $it", style = MaterialTheme.typography.bodyMedium) }
+                    }
+                    Text("История за последние 3 месяца.", style = MaterialTheme.typography.bodySmall)
                 }
-                Text("История за последние 3 месяца.", style = MaterialTheme.typography.bodySmall)
                 Button(enabled = !busy, onClick = { perform {
                     account = repository.refreshAccount()
                     message = "Данные обновлены"
                 } }) { Text("Обновить") }
                 OutlinedButton(enabled = !busy, onClick = { perform {
                     repository.signOut()
+                    signedIn = false
                     account = null
                     awaitingOtp = false
                     phone = ""
@@ -170,9 +187,23 @@ private fun VkusVillLoginCard(repository: VkusVillRepository) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true,
                     )
                     Button(enabled = !busy && otp.isNotBlank(), onClick = { perform {
-                        account = repository.confirmOtp(phone, otp)
-                        awaitingOtp = false
-                        otp = ""
+                        try {
+                            account = repository.confirmOtp(phone, otp)
+                            signedIn = true
+                            awaitingOtp = false
+                            otp = ""
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            if (withContext(Dispatchers.IO) { repository.isSignedIn() }) {
+                                signedIn = true
+                                awaitingOtp = false
+                                otp = ""
+                                message = "Вход выполнен, но данные не загрузились: ${error.message ?: "попробуйте обновить"}"
+                            } else {
+                                throw error
+                            }
+                        }
                     } }) { Text("Войти") }
                     OutlinedButton(enabled = !busy, onClick = { awaitingOtp = false; otp = ""; message = null }) {
                         Text("Изменить номер или запросить новый код")
@@ -186,8 +217,17 @@ private fun VkusVillLoginCard(repository: VkusVillRepository) {
                 }
                 Text("Код отправляет ВкусВилл.", style = MaterialTheme.typography.bodySmall)
             }
+            OutlinedButton(onClick = {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(VKUSVILL_WEB_URL)))
+                }.onFailure { message = it.message ?: "Не удалось открыть сайт ВкусВилл" }
+            }) { Text("Открыть ВкусВилл на сайте") }
+            Text("Официальный сайт откроется в браузере. Вход, карта и бонусы не импортируются в Koshelek.",
+                style = MaterialTheme.typography.bodySmall)
             if (busy) CircularProgressIndicator()
             message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }
+
+private const val VKUSVILL_WEB_URL = "https://vkusvill.ru/"
