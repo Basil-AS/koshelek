@@ -29,6 +29,19 @@ class VkusVillHttpDiagnosticsTest {
     }
 
     @Test
+    fun showsEndpointPathWithoutQueryParameters() {
+        val error = formatVkusVillHttpError(
+            status = 400,
+            responseBody = "",
+            contentType = "application/json",
+            requestId = null,
+            endpoint = "v1/user/otp/auth?phone=private",
+        )
+        assertTrue(error.contains("at=v1/user/otp/auth"))
+        assertFalse(error.contains("private"))
+    }
+
+    @Test
     fun usesStructuredApiMessageInsteadOfExposingRawJson() {
         val error = formatVkusVillHttpError(
             status = 406,

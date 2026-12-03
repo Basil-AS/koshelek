@@ -27,4 +27,12 @@ class VkusVillOtpRulesTest {
     fun encodesOfficialAnonymousCardRequestAsFormData() {
         assertEquals("device_id=device%2Fwith+space", encodeVkusVillForm(mapOf("device_id" to "device/with space")))
     }
+
+    @Test
+    fun selectsStructuredErrorTextWithoutFallingBackToPrivateFields() {
+        assertEquals("invalid payload", firstVkusVillHttpErrorDetail(mapOf(
+            "trace" to "private trace", "message" to "invalid payload", "token" to "private token",
+        )))
+        assertNull(firstVkusVillHttpErrorDetail(mapOf("trace" to "private trace", "token" to "private token")))
+    }
 }

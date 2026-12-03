@@ -95,8 +95,8 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
 
     /** The official client creates a guest card at startup and sends its token on auth calls. */
     private fun ensureAnonymousCard() {
-        val stored = sessions.read()?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (!stored?.optString("anonymousToken").isNullOrBlank() && !stored?.optString("anonymousNumber").isNullOrBlank()) return
+        val stored = sessions.read()?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+        if (stored.optString("anonymousToken").isNotBlank() && stored.optString("anonymousNumber").isNotBlank()) return
         val deviceId = context.getSharedPreferences("vkusvill_device", Context.MODE_PRIVATE).let { prefs ->
             prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
                 check(prefs.edit().putString("device_id", it).commit())
@@ -109,9 +109,8 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
         check(number.isNotBlank() && number != "null" && token.isNotBlank() && token != "null") {
             "VkusVill не вернул гостевую карту и токен"
         }
-        val merged = stored ?: JSONObject()
-        merged.put("anonymousNumber", number).put("anonymousToken", token)
-        sessions.write(merged.toString())
+        stored.put("anonymousNumber", number).put("anonymousToken", token)
+        sessions.write(stored.toString())
     }
 
     private fun anonymousCardNumber(): String? = sessions.read()?.let { raw ->
@@ -169,19 +168,23 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
             if (code !in 200..299) {
                 val structuredDetail = runCatching {
                     JSONObject(text).let { body ->
-                        sequenceOf("message", "error_description", "error", "detail", "title")
-                            .map { body.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }
+                        val topLevel = body.keys().asSequence().associateWith { body.optString(it) }
+                        firstVkusVillHttpErrorDetail(topLevel)
                             ?: body.optJSONArray("errors")?.let { errors ->
                                 (0 until errors.length()).mapNotNull(errors::optJSONObject)
-                                    .asSequence().map { it.optString("message") }
+                                    .asSequence().map { item ->
+                                        sequenceOf("message", "error", "detail", "reason", "code", "errorCode")
+                                            .map(item::optString).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                                    }
                                     .firstOrNull { it.isNotBlank() && it != "null" }
-                            }
+                            } ?: "fields=${topLevel.keys.sorted().take(12).joinToString(",")}"
                     }.orEmpty()
                 }.getOrDefault("")
                 val requestId = sequenceOf("X-Request-ID", "X-Correlation-ID", "X-Trace-ID")
                     .mapNotNull(connection::getHeaderField).firstOrNull()?.take(100)
                 throw IllegalStateException(formatVkusVillHttpError(
                     code, text, connection.contentType, requestId, structuredDetail,
+                    path,
                 ))
             }
             val json = JSONObject(text)
@@ -203,12 +206,18 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
 internal fun encodeVkusVillForm(fields: Map<String, String>): String =
     fields.entries.joinToString("&") { "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}" }
 
+internal fun firstVkusVillHttpErrorDetail(fields: Map<String, String>): String? =
+    sequenceOf("message", "errorMessage", "error_description", "error", "detail", "title", "reason", "description", "code", "errorCode")
+        .mapNotNull { key -> fields[key]?.takeIf { it.isNotBlank() && it != "null" } }
+        .firstOrNull()
+
 internal fun formatVkusVillHttpError(
     status: Int,
     responseBody: String,
     contentType: String?,
     requestId: String?,
     structuredDetail: String = "",
+    endpoint: String? = null,
 ): String {
     val bodyDetail = structuredDetail.ifBlank {
         if (contentType.orEmpty().contains("json", ignoreCase = true)) ""
@@ -223,6 +232,7 @@ internal fun formatVkusVillHttpError(
         .take(180)
     val responseType = contentType?.substringBefore(';')?.take(60)
     val diagnostics = listOfNotNull(
+        endpoint?.substringBefore('?')?.take(100)?.let { "at=$it" },
         safeDetail.takeIf(String::isNotBlank),
         responseType?.let { "type=$it" },
         requestId?.take(100)?.let { "request=$it" },
