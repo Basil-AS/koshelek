@@ -76,7 +76,7 @@ fun FullscreenCardCode(card: ManualCard, onClose: () -> Unit) {
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(24.dp))
-                CardBarcode(card.format, card.value, Modifier.fillMaxWidth())
+                CardBarcode(card.format, card.value, Modifier.fillMaxWidth(), expanded = true)
                 Spacer(Modifier.height(20.dp))
                 Text(
                     card.value,
