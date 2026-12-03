@@ -98,7 +98,7 @@ fun MagnitLoginCard(repository: MagnitIdRepository, modifier: Modifier = Modifie
                     busy = false
                 } }) { Text("Выйти") }
             } else {
-                Text("Вход внутри Koshelek пока недоступен. Официальный сайт позволяет войти и предъявить карту; браузерная сессия не переносится в Koshelek.",
+                Text("Проверка входа на официальном сайте ещё не завершена. Карта, бонусы и QR из браузера не импортируются в Koshelek.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             OutlinedButton(onClick = {
