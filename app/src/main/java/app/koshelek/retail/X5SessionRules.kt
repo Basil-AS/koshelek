@@ -4,7 +4,8 @@ import java.net.URI
 import java.net.URLDecoder
 import java.security.MessageDigest
 
-internal const val X5_REDIRECT_URI = "x5id.tcx://oauth2redirect"
+internal const val X5_REDIRECT_URI = "x5id.tcx.kmp://oauth2redirect"
+internal const val X5_LOYALTY_AUTH_HEADER = "X-Authorization"
 internal const val X5_LOGIN_TIMEOUT_MILLIS = 10 * 60 * 1000L
 
 internal data class X5Callback(val code: String?, val error: String?)
@@ -17,7 +18,7 @@ internal fun validateX5Callback(
     nowMillis: Long,
 ): X5Callback {
     val uri = URI(rawUri)
-    require(uri.scheme == "x5id.tcx" && uri.rawAuthority == "oauth2redirect" &&
+    require(uri.scheme == "x5id.tcx.kmp" && uri.rawAuthority == "oauth2redirect" &&
         uri.rawPath.isNullOrEmpty() && uri.rawFragment == null) {
         "X5 ID вернул неверный адрес возврата"
     }

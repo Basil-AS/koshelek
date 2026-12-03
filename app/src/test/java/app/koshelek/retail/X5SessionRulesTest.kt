@@ -6,6 +6,16 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class X5SessionRulesTest {
+    @Test
+    fun usesOfficialX5RedirectUri() {
+        assertEquals("x5id.tcx.kmp://oauth2redirect", X5_REDIRECT_URI)
+    }
+
+    @Test
+    fun usesOfficialX5LoyaltyAuthorizationHeader() {
+        assertEquals("X-Authorization", X5_LOYALTY_AUTH_HEADER)
+    }
+
     private val started = 1_000L
 
     @Test
@@ -19,6 +29,7 @@ class X5SessionRulesTest {
     fun rejectsForeignOriginPathFragmentAndDuplicateState() {
         listOf(
             "https://oauth2redirect?state=expected&code=secret",
+            "x5id.tcx://oauth2redirect?state=expected&code=secret",
             "x5id.tcx://other?state=expected&code=secret",
             "$X5_REDIRECT_URI/extra?state=expected&code=secret",
             "$X5_REDIRECT_URI?state=expected&code=secret#fragment",

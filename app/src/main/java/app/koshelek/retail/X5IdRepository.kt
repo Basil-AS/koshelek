@@ -18,6 +18,8 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import java.util.Base64
 
 data class X5LoyaltyData(
@@ -217,8 +219,14 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
             connectTimeout = 15000
             readTimeout = 20000
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("Authorization", "Bearer $accessToken")
-            setRequestProperty("User-Agent", "Koshelek/0.1.0 (Android)")
+            setRequestProperty(X5_LOYALTY_AUTH_HEADER, "Bearer $accessToken")
+            setRequestProperty("User-Agent", "Koshelek/${BuildConfig.VERSION_NAME} (Android)")
+            setRequestProperty("X-DEVICE-ID", deviceId())
+            setRequestProperty("X-PLATFORM", "Android/${android.os.Build.VERSION.RELEASE}")
+            setRequestProperty("X-APP-VERSION", BuildConfig.VERSION_NAME)
+            setRequestProperty("X-PACKAGE-NAME", BuildConfig.APPLICATION_ID)
+            setRequestProperty("Screen-density", context.resources.displayMetrics.density.toString())
+            setRequestProperty("X-SIGN", signRequest(url, deviceId()))
         }
         try {
             val status = connection.responseCode
@@ -238,6 +246,22 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
     }
 
     private fun base64Url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    private fun signRequest(url: String, deviceId: String): String {
+        val key = BuildConfig.X5_REQUEST_SIGNING_SECRET.takeIf(String::isNotBlank)
+            ?: throw IllegalStateException("X5 loyalty request signing is not configured in this build")
+        val payload = JSONObject()
+            .put("device_id", deviceId)
+            .put("timestamp", System.currentTimeMillis() / 1000)
+            .put("platform", "Android/${android.os.Build.VERSION.RELEASE}")
+            .put("sdk_version", BuildConfig.VERSION_NAME)
+            .put("request_url", url)
+            .put("request_method", "GET")
+            .toString()
+        val input = "${base64Url("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".toByteArray(Charsets.UTF_8))}.${base64Url(payload.toByteArray(Charsets.UTF_8))}"
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        return "$input.${base64Url(mac.doFinal(input.toByteArray(Charsets.US_ASCII)))}"
+    }
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
     private fun requireX5ClientSecret(): String = BuildConfig.X5_CLIENT_SECRET.takeIf(String::isNotBlank)
         ?: throw IllegalStateException("X5 client authentication is not configured in this build")
