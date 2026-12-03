@@ -2,6 +2,9 @@ name: Android CI
 
 on:
   workflow_call:
+    secrets:
+      ANDROID_CI_DEBUG_KEYSTORE_BASE64:
+        required: false
   pull_request:
   push:
     branches: [develop, main]
@@ -29,8 +32,39 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Check release publication and retry rules
         run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Restore stable debug signing key
+        env:
+          ANDROID_CI_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_CI_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -z "$ANDROID_CI_DEBUG_KEYSTORE_BASE64" ]]; then
+            echo 'Stable debug signing key is not available; using the runner debug key.'
+            exit 0
+          fi
+          key="$RUNNER_TEMP/koshelek-debug.p12"
+          printf '%s' "$ANDROID_CI_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$key"
+          chmod 600 "$key"
+          echo "ANDROID_CI_DEBUG_KEYSTORE_PATH=$key" >> "$GITHUB_ENV"
       - name: Build, test, and check runtime licenses
         run: ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:checkLicense
+      - name: Verify installable debug APK signature
+        env:
+          ANDROID_CI_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_CI_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -z "$ANDROID_CI_DEBUG_KEYSTORE_BASE64" ]]; then
+            echo 'Stable debug signing key is not available; no stable certificate to verify.'
+            exit 0
+          fi
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          signature="$RUNNER_TEMP/ci-debug-signature.txt"
+          "$signer" verify --verbose --print-certs "$apk" > "$signature"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$signature" | tr '[:upper:]' '[:lower:]')"
+          expected="78a0bdb288223057e0c8b3f4f7385c541a9958bea9ff5e3ef74ed6eb69cd1ff9"
+          if [[ "$actual" != "$expected" ]]; then
+            echo '::error::CI debug APK does not use the stable installable signing certificate.'
+            exit 1
+          fi
+          echo "Stable debug APK certificate verified: $actual"
       - name: Upload installable debug APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
