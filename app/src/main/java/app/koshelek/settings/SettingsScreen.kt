@@ -113,6 +113,8 @@ private fun VkusVillLoginCard(repository: VkusVillRepository) {
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
+                    signedIn = withContext(Dispatchers.IO) { repository.isSignedIn() }
+                    if (!signedIn) account = null
                     message = error.message ?: "Не удалось выполнить запрос. Попробуйте ещё раз."
                 } finally {
                     busy = false
@@ -129,6 +131,8 @@ private fun VkusVillLoginCard(repository: VkusVillRepository) {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            signedIn = withContext(Dispatchers.IO) { repository.isSignedIn() }
+            if (!signedIn) account = null
             message = error.message ?: "Не удалось загрузить данные ВкусВилл"
         } finally {
             busy = false
