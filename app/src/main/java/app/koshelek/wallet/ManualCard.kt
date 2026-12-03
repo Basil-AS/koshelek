@@ -18,6 +18,7 @@ data class ManualCard(
     val value: String,
     val createdAt: Long,
     val updatedAt: Long,
+    val retailerId: String? = null,
 )
 
 data class ManualCardDraft(
@@ -25,6 +26,7 @@ data class ManualCardDraft(
     val name: String,
     val format: CardFormat,
     val value: String,
+    val retailerId: String? = null,
 )
 
 sealed interface WalletCardsState {

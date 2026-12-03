@@ -20,7 +20,7 @@ import javax.crypto.spec.SecretKeySpec
 /** Password-encrypted, versioned transfer format for manual cards only. */
 internal object WalletArchive {
     const val MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
-    private const val VERSION = 1
+    private const val VERSION = 2
     private const val ITERATIONS = 210_000
     private const val KEY_BITS = 256
     private const val SALT_BYTES = 16
@@ -37,13 +37,13 @@ internal object WalletArchive {
         require(cards.map(ManualCard::id).toSet().size == cards.size) { "В кошельке есть повторяющиеся идентификаторы карт" }
         val salt = ByteArray(SALT_BYTES).also(SecureRandom()::nextBytes)
         val iv = ByteArray(IV_BYTES).also(SecureRandom()::nextBytes)
-        val plaintext = encodeCards(cards)
+        val plaintext = encodeCards(cards, VERSION)
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, deriveKey(password, salt), GCMParameterSpec(TAG_BITS, iv))
-            cipher.updateAAD(header(salt, iv))
+            cipher.updateAAD(header(salt, iv, VERSION))
             val ciphertext = cipher.doFinal(plaintext)
-            return (header(salt, iv) + ciphertext).also {
+            return (header(salt, iv, VERSION) + ciphertext).also {
                 require(it.size <= MAX_ARCHIVE_BYTES) { "Архив слишком большой" }
             }
         } finally {
@@ -58,7 +58,7 @@ internal object WalletArchive {
         val magic = ByteArray(MAGIC.size).also(input::get)
         require(magic.contentEquals(MAGIC)) { "Это не архив Koshelek" }
         val version = input.int
-        require(version == VERSION) { "Версия архива не поддерживается" }
+        require(version in 1..VERSION) { "Версия архива не поддерживается" }
         val iterations = input.int
         require(iterations == ITERATIONS) { "Параметры архива не поддерживаются" }
         val salt = ByteArray(SALT_BYTES).also(input::get)
@@ -67,7 +67,7 @@ internal object WalletArchive {
         val plaintext = try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, deriveKey(password, salt), GCMParameterSpec(TAG_BITS, iv))
-            cipher.updateAAD(header(salt, iv))
+            cipher.updateAAD(header(salt, iv, version))
             cipher.doFinal(ciphertext)
         } catch (error: AEADBadTagException) {
             throw IllegalArgumentException("Неверный пароль или архив повреждён", error)
@@ -77,7 +77,7 @@ internal object WalletArchive {
             ciphertext.fill(0)
         }
         return try {
-            decodeCards(plaintext)
+            decodeCards(plaintext, version)
         } finally {
             plaintext.fill(0)
         }
@@ -92,10 +92,10 @@ internal object WalletArchive {
         }
     }
 
-    private fun header(salt: ByteArray, iv: ByteArray): ByteArray = ByteBuffer.allocate(HEADER_BYTES)
-        .put(MAGIC).putInt(VERSION).putInt(ITERATIONS).put(salt).put(iv).array()
+    private fun header(salt: ByteArray, iv: ByteArray, version: Int): ByteArray = ByteBuffer.allocate(HEADER_BYTES)
+        .put(MAGIC).putInt(version).putInt(ITERATIONS).put(salt).put(iv).array()
 
-    private fun encodeCards(cards: List<ManualCard>): ByteArray = ByteArrayOutputStream().use { buffer ->
+    private fun encodeCards(cards: List<ManualCard>, version: Int): ByteArray = ByteArrayOutputStream().use { buffer ->
         DataOutputStream(buffer).use { output ->
             output.writeInt(cards.size)
             cards.forEach { card ->
@@ -105,6 +105,7 @@ internal object WalletArchive {
                 writeString(output, card.value, MAX_VALUE_BYTES)
                 output.writeLong(card.createdAt)
                 output.writeLong(card.updatedAt)
+                if (version >= 2) writeString(output, card.retailerId.orEmpty(), 64)
             }
         }
         buffer.toByteArray().also {
@@ -115,7 +116,7 @@ internal object WalletArchive {
         }
     }
 
-    private fun decodeCards(bytes: ByteArray): List<ManualCard> = try {
+    private fun decodeCards(bytes: ByteArray, version: Int): List<ManualCard> = try {
         DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             val count = input.readInt()
             require(count in 0..MAX_CARDS) { "Количество карт в архиве недопустимо" }
@@ -126,10 +127,11 @@ internal object WalletArchive {
                 val value = readString(input, MAX_VALUE_BYTES)
                 val createdAt = input.readLong()
                 val updatedAt = input.readLong()
+                val retailerId = if (version >= 2) readString(input, 64).ifBlank { null } else null
                 require(id.isNotBlank() && name.isNotBlank() && name.length <= 80 && value.isNotEmpty()) {
                     "В архиве найдена некорректная карта"
                 }
-                ManualCard(id, name, format, value, createdAt, updatedAt)
+                ManualCard(id, name, format, value, createdAt, updatedAt, retailerId)
             }
             require(cards.map(ManualCard::id).toSet().size == cards.size) { "В архиве есть повторяющиеся карты" }
             require(input.available() == 0) { "В архиве есть лишние данные" }

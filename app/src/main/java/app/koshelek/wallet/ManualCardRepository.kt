@@ -26,7 +26,7 @@ class ManualCardRepository(
                 val key = if (rows.isEmpty()) null else cipher.decryptionKey()
                 val cards = rows.map { row ->
                     val decoded = cipher.decryptPayload(row.id, row.createdAt, row.updatedAt, row.toEnvelope(), checkNotNull(key))
-                    decoded.copy(name = row.name)
+                    decoded.copy(name = row.name, retailerId = row.retailerId)
                 }
                 WalletCardsState.Ready(cards)
             } catch (error: WalletStorageException) {
@@ -47,6 +47,7 @@ class ManualCardRepository(
             "Код карты должен содержать от 1 до ${ManualCardCipher.MAX_VALUE_LENGTH} символов"
         }
         validateBarcodeValue(draft.format, draft.value)
+        require(RetailerBrand.isKnownId(draft.retailerId)) { "Неизвестный магазин" }
 
         try {
             database.withTransaction {
@@ -54,7 +55,7 @@ class ManualCardRepository(
                 val previous = dao.find(id)
                 val timestamp = now()
                 val createdAt = previous?.createdAt ?: timestamp
-                val card = ManualCard(id, name, draft.format, draft.value, createdAt, timestamp)
+                val card = ManualCard(id, name, draft.format, draft.value, createdAt, timestamp, draft.retailerId)
                 val envelope = cipher.encryptPayload(id, draft.format, draft.value, dao.count() > 0)
                 dao.put(
                     ManualCardEntity(
@@ -63,6 +64,7 @@ class ManualCardRepository(
                         createdAt = createdAt,
                         updatedAt = timestamp,
                         encryptedPayload = envelope.toBytes(),
+                        retailerId = draft.retailerId,
                     ),
                 )
                 card
@@ -93,7 +95,7 @@ class ManualCardRepository(
         val key = if (rows.isEmpty()) null else cipher.decryptionKey()
         val cards = rows.map { row ->
             val decoded = cipher.decryptPayload(row.id, row.createdAt, row.updatedAt, row.toEnvelope(), checkNotNull(key))
-            decoded.copy(name = row.name)
+            decoded.copy(name = row.name, retailerId = row.retailerId)
         }
         WalletArchive.encrypt(cards, password)
     }
@@ -104,6 +106,7 @@ class ManualCardRepository(
             require(card.name.isNotBlank() && card.name.length <= MAX_NAME_LENGTH) { "В архиве есть неверное название карты" }
             require(card.value.isNotEmpty() && card.value.length <= ManualCardCipher.MAX_VALUE_LENGTH) { "В архиве есть неверный код карты" }
             validateBarcodeValue(card.format, card.value)
+            require(RetailerBrand.isKnownId(card.retailerId)) { "Архив содержит неизвестный магазин" }
         }
         try {
             database.withTransaction {
@@ -118,6 +121,7 @@ class ManualCardRepository(
                             createdAt = card.createdAt,
                             updatedAt = card.updatedAt,
                             encryptedPayload = payload.toBytes(),
+                            retailerId = card.retailerId,
                         ),
                     )
                     if (result == -1L) skipped++ else imported++

@@ -18,6 +18,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.nio.ByteBuffer
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
 import java.util.UUID
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
@@ -108,13 +115,61 @@ class ManualCardRepositoryTest {
     }
 
     @Test
+    fun retailerIdentitySurvivesEditsRestartAndEncryptedArchive() = runBlocking {
+        val created = repository.save(ManualCardDraft(
+            name = "Карта для магазина", format = CardFormat.QR_CODE,
+            value = "000123456", retailerId = RetailerBrand.MAGNIT.id,
+        ))
+        assertEquals("magnit", (repository.observeCards().first() as WalletCardsState.Ready).cards.single().retailerId)
+        database.close()
+        database = openDatabase()
+        val reopened = ManualCardRepository(database, ManualCardCipher(AndroidCardKeyProvider()))
+        assertEquals("magnit", (reopened.observeCards().first() as WalletCardsState.Ready).cards.single().retailerId)
+        val edited = reopened.save(ManualCardDraft(
+            id = created.id, name = "Переименованная карта", format = CardFormat.QR_CODE,
+            value = "000123456", retailerId = RetailerBrand.MAGNIT.id,
+        ))
+        assertEquals("magnit", edited.retailerId)
+        val password = "correct horse battery".toCharArray()
+        val archive = reopened.exportArchive(password)
+        val cards = WalletArchive.decrypt(archive, password)
+        assertEquals("magnit", cards.single().retailerId)
+        archive.fill(0)
+        password.fill('\u0000')
+    }
+
+    @Test
+    fun migratesLegacyDatabaseWithoutDeletingOldCardRows() = runBlocking {
+        val legacyName = "wallet-v1-${UUID.randomUUID()}.db"
+        val payload = byteArrayOf(1, 2, 3, 4)
+        val db = context.openOrCreateDatabase(legacyName, Context.MODE_PRIVATE, null)
+        db.execSQL("CREATE TABLE IF NOT EXISTS manual_cards (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, encryptedPayload BLOB NOT NULL)")
+        db.execSQL("INSERT INTO manual_cards (id, name, createdAt, updatedAt, encryptedPayload) VALUES (?, ?, ?, ?, ?)",
+            arrayOf("legacy", "Карта", 1L, 2L, payload))
+        db.version = 1
+        db.close()
+        val upgraded = Room.databaseBuilder(context, WalletDatabase::class.java, legacyName)
+            .addMigrations(WalletDatabase.MIGRATION_1_2).build()
+        try {
+            val row = upgraded.manualCards().find("legacy")!!
+            assertEquals("Карта", row.name)
+            assertEquals(null, row.retailerId)
+            assertTrue(row.encryptedPayload.contentEquals(payload))
+        } finally {
+            upgraded.close()
+            context.deleteDatabase(legacyName)
+        }
+    }
+
+    @Test
     fun encryptedArchiveTransfersExactCardsAcrossDeviceKeysAndSkipsExistingIds() = runBlocking {
         val source = repository.save(ManualCardDraft(name = "Archive card", format = CardFormat.QR_CODE, value = "Карта 0000123"))
         val password = "correct horse battery".toCharArray()
         val archive = repository.exportArchive(password)
 
         val targetName = "wallet-import-${UUID.randomUUID()}.db"
-        val targetDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, targetName).build()
+        val targetDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, targetName)
+            .addMigrations(WalletDatabase.MIGRATION_1_2).build()
         try {
             val targetCipher = ManualCardCipher(TestKeyProvider())
             val target = ManualCardRepository(targetDatabase, targetCipher)
@@ -144,6 +199,50 @@ class ManualCardRepositoryTest {
     }
 
     @Test
+    fun legacyV1EncryptedArchiveStillImports() {
+        val password = "correct horse battery".toCharArray()
+        val salt = ByteArray(16) { (it + 1).toByte() }
+        val iv = ByteArray(12) { (it + 20).toByte() }
+        val header = ByteBuffer.allocate(44)
+            .put("KOSHWLT1".toByteArray(Charsets.US_ASCII))
+            .putInt(1).putInt(210_000).put(salt).put(iv).array()
+        val plaintext = ByteArrayOutputStream().also { raw ->
+            DataOutputStream(raw).use { output ->
+                fun field(value: String) {
+                    val bytes = value.toByteArray(Charsets.UTF_8)
+                    output.writeInt(bytes.size)
+                    output.write(bytes)
+                }
+                output.writeInt(1)
+                field("legacy-id")
+                field("Моя старая карта")
+                field("QR_CODE")
+                field("000123")
+                output.writeLong(11)
+                output.writeLong(12)
+            }
+        }.toByteArray()
+        val spec = PBEKeySpec(password, salt, 210_000, 256)
+        val secret = try {
+            SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "AES")
+        } finally { spec.clearPassword() }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secret, GCMParameterSpec(128, iv))
+        cipher.updateAAD(header)
+        val legacyArchive = header + cipher.doFinal(plaintext)
+        try {
+            val card = WalletArchive.decrypt(legacyArchive, password).single()
+            assertEquals("legacy-id", card.id)
+            assertEquals("000123", card.value)
+            assertEquals(null, card.retailerId)
+        } finally {
+            legacyArchive.fill(0)
+            plaintext.fill(0)
+            password.fill('\u0000')
+        }
+    }
+
+    @Test
     fun invalidArchiveCardDoesNotPartiallyImport() = runBlocking {
         val archive = WalletArchive.encrypt(
             listOf(
@@ -164,5 +263,6 @@ class ManualCardRepositoryTest {
         override fun createKey(): SecretKey = key
     }
 
-    private fun openDatabase(): WalletDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, databaseName).build()
+    private fun openDatabase(): WalletDatabase = Room.databaseBuilder(context, WalletDatabase::class.java, databaseName)
+        .addMigrations(WalletDatabase.MIGRATION_1_2).build()
 }
