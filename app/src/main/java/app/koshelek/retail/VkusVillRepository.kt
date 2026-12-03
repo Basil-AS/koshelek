@@ -38,8 +38,11 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
     } }
 
     suspend fun confirmOtp(phone: String, otp: String): VkusVillAccount = withContext(Dispatchers.IO) { sessionMutex.withLock {
-        val result = request("POST", "v1/user/otp/confirm/auth", JSONObject()
-            .put("phone", phone).put("is_news", 0).put("otp", otp))
+        val confirm = vkusVillOtpConfirmPayload(phone, otp, anonymousCardNumber())
+        val body = JSONObject().put("phone", confirm.phone).put("is_news", confirm.isNews).put("otp", confirm.otp).apply {
+            confirm.number?.let { put("number", it) }
+        }
+        val result = request("POST", "v1/user/otp/confirm/auth", body)
         val payload = result.optJSONObject("data") ?: result
         val access = payload.optString("access_token").ifBlank { payload.optString("token") }
         val refresh = payload.optString("refresh_token")
@@ -214,6 +217,11 @@ private fun diagnosticString(json: JSONObject, key: String): String? = when (val
 
 internal fun encodeVkusVillForm(fields: Map<String, String>): String =
     fields.entries.joinToString("&") { "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}" }
+
+internal data class VkusVillOtpConfirmPayload(val phone: String, val otp: String, val number: String?, val isNews: Int)
+
+internal fun vkusVillOtpConfirmPayload(phone: String, otp: String, storedCardNumber: String?): VkusVillOtpConfirmPayload =
+    VkusVillOtpConfirmPayload(phone, otp, storedCardNumber?.takeIf(String::isNotBlank), isNews = 0)
 
 internal fun firstVkusVillHttpErrorDetail(fields: Map<String, String>): String? =
     sequenceOf("message", "errorMessage", "error_description", "error", "detail", "title", "reason", "description", "code", "errorCode")

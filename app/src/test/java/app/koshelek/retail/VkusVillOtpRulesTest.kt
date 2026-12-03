@@ -35,4 +35,17 @@ class VkusVillOtpRulesTest {
         )))
         assertNull(firstVkusVillHttpErrorDetail(mapOf("trace" to "private trace", "token" to "private token")))
     }
+
+    @Test
+    fun sendsStoredGuestCardNumberOnOtpConfirmationWithoutEnablingNews() {
+        val payload = vkusVillOtpConfirmPayload("+79990000000", "123456", "9876543210")
+
+        assertEquals("9876543210", payload.number)
+        assertEquals(0, payload.isNews)
+    }
+
+    @Test
+    fun omitsGuestCardNumberWhenItWasNotCreated() {
+        assertNull(vkusVillOtpConfirmPayload("+79990000000", "123456", null).number)
+    }
 }
