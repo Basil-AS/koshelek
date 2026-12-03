@@ -168,13 +168,16 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
             if (code !in 200..299) {
                 val structuredDetail = runCatching {
                     JSONObject(text).let { body ->
-                        val topLevel = body.keys().asSequence().associateWith { body.optString(it) }
+                        val topLevel = body.keys().asSequence().associateWith { key ->
+                            diagnosticString(body, key).orEmpty()
+                        }
                         firstVkusVillHttpErrorDetail(topLevel)
                             ?: body.optJSONArray("errors")?.let { errors ->
                                 (0 until errors.length()).mapNotNull(errors::optJSONObject)
                                     .asSequence().map { item ->
                                         sequenceOf("message", "error", "detail", "reason", "code", "errorCode")
-                                            .map(item::optString).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                                            .mapNotNull { diagnosticString(item, it) }
+                                            .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
                                     }
                                     .firstOrNull { it.isNotBlank() && it != "null" }
                             } ?: "fields=${topLevel.keys.sorted().take(12).joinToString(",")}"
@@ -203,6 +206,12 @@ class VkusVillRepository(private val context: Context, private val sessions: Enc
     }
 }
 
+private fun diagnosticString(json: JSONObject, key: String): String? = when (val value = json.opt(key)) {
+    is String, is Number, is Boolean -> value.toString()
+    null -> null
+    else -> null
+}
+
 internal fun encodeVkusVillForm(fields: Map<String, String>): String =
     fields.entries.joinToString("&") { "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}" }
 
@@ -229,6 +238,7 @@ internal fun formatVkusVillHttpError(
     }
     val safeDetail = bodyDetail
         .replace(Regex("(?<!\\d)\\+?\\d[\\d\\s().-]{6,}\\d(?!\\d)"), "[номер скрыт]")
+        .replace(Regex("(?i)(access[_ -]?token|refresh[_ -]?token|authorization|captcha[_ -]?token)([=: ]+)\\S+"), "$1$2[секрет скрыт]")
         .take(180)
     val responseType = contentType?.substringBefore(';')?.take(60)
     val diagnostics = listOfNotNull(

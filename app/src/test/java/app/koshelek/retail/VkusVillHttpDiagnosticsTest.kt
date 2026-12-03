@@ -42,6 +42,19 @@ class VkusVillHttpDiagnosticsTest {
     }
 
     @Test
+    fun redactsSecretsFromStructuredErrorDetails() {
+        val error = formatVkusVillHttpError(
+            status = 400,
+            responseBody = "",
+            contentType = "application/json",
+            requestId = null,
+            structuredDetail = "invalid token access_token=do-not-show",
+        )
+        assertTrue(error.contains("invalid token"))
+        assertFalse(error.contains("do-not-show"))
+    }
+
+    @Test
     fun usesStructuredApiMessageInsteadOfExposingRawJson() {
         val error = formatVkusVillHttpError(
             status = 406,
