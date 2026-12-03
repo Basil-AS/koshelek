@@ -136,7 +136,6 @@ class X5IdRepository(private val context: Context, private val sessions: Encrypt
 
     suspend fun refreshSession() = withContext(Dispatchers.IO) { sessionMutex.withLock {
         refreshStoredSession()
-        ensureTcxApiIdentity()
         Unit
     } }
 
