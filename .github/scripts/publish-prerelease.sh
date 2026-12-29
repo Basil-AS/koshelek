@@ -20,6 +20,7 @@ fi
 apk="koshelek-${RELEASE_TAG}.apk"
 checksum="${apk}.sha256"
 signature="koshelek-${RELEASE_TAG}.signature.txt"
+sbom="koshelek-${RELEASE_TAG}.cdx.json"
 sums="SHA256SUMS.txt"
 snapshot="$RUNNER_TEMP/existing-release.json"
 error="$RUNNER_TEMP/existing-release-error.txt"
@@ -92,12 +93,15 @@ else
   fi
   notes="$(extract_release_notes "$RELEASE_TAG")"
   assets=("$apk" "$checksum" "$signature")
-  if [[ -f "$sums" ]]; then
-    assets+=("$sums")
-  else
-    sha256sum "$apk" "$signature" >"$sums"
-    assets+=("$sums")
+  hash_targets=("$apk" "$signature")
+  if [[ -f "$sbom" ]]; then
+    assets+=("$sbom")
+    hash_targets+=("$sbom")
   fi
+  if [[ ! -f "$sums" ]]; then
+    sha256sum "${hash_targets[@]}" >"$sums"
+  fi
+  assets+=("$sums")
   gh release create "$RELEASE_TAG" "${assets[@]}" \
     --target "$GITHUB_SHA" \
     --title "Koshelek $RELEASE_TAG" \
