@@ -6,10 +6,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 
 internal class CardEditorViewModel : ViewModel() {
-    // Keep an unsaved barcode across rotation without putting it in the Activity's saved state.
+    // Keep unsaved barcode and note across rotation without putting them in Activity saved state.
     var barcode: String? by mutableStateOf(null)
+    var note: String? by mutableStateOf(null)
+    var pendingImportDraft: ManualCardDraft? by mutableStateOf(null)
 
     fun clear() {
         barcode = null
+        note = null
+        pendingImportDraft = null
     }
 }

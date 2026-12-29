@@ -97,9 +97,22 @@ class PublishPrereleaseTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         actions = self.actions()
         self.assertEqual(["release", "create", "v0.1.0"], actions[0][:3])
+        self.assertIn("SHA256SUMS.txt", actions[0])
         self.assertIn("--draft", actions[0])
         self.assertEqual(SHA, actions[0][actions[0].index("--target") + 1])
         self.assertEqual(["release", "edit", "v0.1.0", "--draft=false", "--prerelease"], actions[1])
+        self.assertTrue((self.assets / "SHA256SUMS.txt").exists())
+
+    def test_release_notes_are_extracted_from_changelog(self):
+        (self.assets / "CHANGELOG.md").write_text(
+            "# Changelog\n\n## [0.1.0] - 2026-12-01\n- Synthetic note\n\n## [0.0.9]\n- Old note\n",
+            encoding="utf-8",
+        )
+        result = self.run_publish()
+        self.assertEqual(0, result.returncode, result.stderr)
+        actions = self.actions()
+        notes = actions[0][actions[0].index("--notes") + 1]
+        self.assertEqual("- Synthetic note", notes)
 
     def test_published_release_is_verified_without_mutation(self):
         self.existing_release()

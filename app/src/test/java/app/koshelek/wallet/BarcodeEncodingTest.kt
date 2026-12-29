@@ -1,31 +1,39 @@
 package app.koshelek.wallet
 
+import com.google.zxing.BarcodeFormat as ZxingFormat
 import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.Result
-import com.google.zxing.datamatrix.DataMatrixReader
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.datamatrix.DataMatrixReader
+import java.nio.ByteBuffer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import java.nio.ByteBuffer
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class BarcodeEncodingTest {
     @Test
-    fun allSupportedFormatsCanBeRenderedAndDecoded() {
+    fun allElevenSupportedFormatsCanBeRenderedAndDecoded() {
         val cards = listOf(
             CardFormat.QR_CODE to "LOYALTY-QR-123",
             CardFormat.CODE_128 to "LOYALTY-CODE128-123",
             CardFormat.EAN_13 to "4006381333931",
+            CardFormat.EAN_8 to "96385074",
             CardFormat.UPC_A to "036000291452",
+            CardFormat.CODE_39 to "KOSHELEK-39",
+            CardFormat.ITF to "0012345678",
             CardFormat.PDF_417 to "LOYALTY-PDF417-123",
             CardFormat.DATA_MATRIX to "LOYALTY-DM-123",
+            CardFormat.AZTEC to "LOYALTY-AZTEC-123",
+            CardFormat.CODABAR to "12345678",
         )
 
         cards.forEach { (format, value) ->
             val decoded = decode(format, value)
-
             assertEquals(value, decoded.text, "Unexpected payload for $format")
             assertEquals(format.zxingFormat(), decoded.barcodeFormat, "Unexpected symbology for $format")
         }
@@ -34,7 +42,7 @@ class BarcodeEncodingTest {
     @Test
     fun twoDimensionalCodesPreserveCyrillicInsteadOfReplacingItWithQuestionMarks() {
         val value = "Карта 000123: Москва — €\nстрока 2"
-        listOf(CardFormat.QR_CODE, CardFormat.PDF_417, CardFormat.DATA_MATRIX).forEach { format ->
+        listOf(CardFormat.QR_CODE, CardFormat.PDF_417, CardFormat.DATA_MATRIX, CardFormat.AZTEC).forEach { format ->
             assertEquals(value, decode(format, value).text, "Changed non-ASCII payload for $format")
         }
     }
@@ -50,12 +58,38 @@ class BarcodeEncodingTest {
         listOf(
             CardFormat.EAN_13 to "400638133393",
             CardFormat.EAN_13 to "4006381333932",
+            CardFormat.EAN_8 to "9638507",
+            CardFormat.EAN_8 to "96385075",
             CardFormat.UPC_A to "03600029145",
             CardFormat.UPC_A to "036000291453",
         ).forEach { (format, value) ->
-            assertFailsWith<IllegalArgumentException>("Accepted invalid $format") {
+            assertFailsWith<IllegalArgumentException>("Accepted invalid $format: $value") {
                 validateBarcodeValue(format, value)
             }
+            assertNotNull(barcodeValidationError(format, value))
+        }
+    }
+
+    @Test
+    fun newOneDimensionalFormatsRejectInvalidPayloads() {
+        listOf(
+            CardFormat.CODE_39 to "lowercase",
+            CardFormat.ITF to "123",
+            CardFormat.ITF to "12AB",
+            CardFormat.CODABAR to "123!@#",
+        ).forEach { (format, value) ->
+            assertFailsWith<IllegalArgumentException>("Accepted invalid $format: $value") {
+                validateBarcodeValue(format, value)
+            }
+        }
+    }
+
+    @Test
+    fun unknownZxingFormatIsNeverCoercedToCode128() {
+        assertNull(ZxingFormat.RSS_14.toCardFormatOrNull())
+        assertNull(ZxingFormat.MAXICODE.toCardFormatOrNull())
+        CardFormat.entries.forEach { format ->
+            assertEquals(format, format.zxingFormat().toCardFormatOrNull())
         }
     }
 
@@ -114,10 +148,15 @@ class BarcodeEncodingTest {
             if (matrix[index % matrix.width, index / matrix.width]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
         }
         val source = RGBLuminanceSource(matrix.width, matrix.height, pixels)
+        val hints = if (format.isTwoDimensional || format == CardFormat.PDF_417) {
+            mapOf(DecodeHintType.CHARACTER_SET to "UTF-8")
+        } else {
+            emptyMap()
+        }
         return runCatching {
             val bitmap = BinaryBitmap(HybridBinarizer(source))
-            if (format == CardFormat.DATA_MATRIX) DataMatrixReader().decode(bitmap)
-            else MultiFormatReader().decode(bitmap)
+            if (format == CardFormat.DATA_MATRIX) DataMatrixReader().decode(bitmap, hints)
+            else MultiFormatReader().decode(bitmap, hints)
         }.getOrElse { throw AssertionError("Could not decode rendered $format", it) }
     }
 }

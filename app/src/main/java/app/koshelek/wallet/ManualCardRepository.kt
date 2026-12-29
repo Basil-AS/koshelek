@@ -4,8 +4,8 @@ import androidx.room.withTransaction
 import app.koshelek.security.EncryptedCardPayload
 import app.koshelek.security.ManualCardCipher
 import app.koshelek.security.WalletArchive
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
@@ -23,17 +23,37 @@ class ManualCardRepository(
     fun observeCards(): Flow<WalletCardsState> = dao.observeAll()
         .map { rows ->
             try {
-                val key = if (rows.isEmpty()) null else cipher.decryptionKey()
-                val cards = rows.map { row ->
-                    val decoded = cipher.decryptPayload(row.id, row.createdAt, row.updatedAt, row.toEnvelope(), checkNotNull(key))
-                    decoded.copy(name = row.name, retailerId = row.retailerId, favorite = row.favorite)
+                if (rows.isEmpty()) {
+                    WalletCardsState.Ready(emptyList())
+                } else {
+                    val key = cipher.decryptionKey()
+                    val cards = mutableListOf<ManualCard>()
+                    val unreadable = mutableListOf<UnreadableCardRecord>()
+                    rows.forEach { row ->
+                        try {
+                            val decoded = cipher.decryptPayload(row.id, row.createdAt, row.updatedAt, row.toEnvelope(), key)
+                            cards.add(
+                                decoded.copy(
+                                    name = row.name,
+                                    retailerId = row.retailerId,
+                                    favorite = row.favorite,
+                                    colorArgb = row.colorArgb,
+                                    lastUsedAt = row.lastUsedAt,
+                                    useCount = row.useCount,
+                                ),
+                            )
+                        } catch (error: WalletStorageException) {
+                            if (error.problem == StorageProblem.KEY_UNAVAILABLE) throw error
+                            unreadable.add(UnreadableCardRecord(row.id, row.name, row.retailerId))
+                        }
+                    }
+                    WalletCardsState.Ready(cards, unreadable)
                 }
-                WalletCardsState.Ready(cards)
             } catch (error: WalletStorageException) {
                 WalletCardsState.Unavailable(error.problem)
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 WalletCardsState.Unavailable(StorageProblem.STORAGE_UNAVAILABLE)
             }
         }
@@ -42,9 +62,13 @@ class ManualCardRepository(
 
     suspend fun save(draft: ManualCardDraft) = withContext(Dispatchers.IO) {
         val name = draft.name.trim()
+        val note = draft.note.trim()
         require(name.isNotEmpty() && name.length <= MAX_NAME_LENGTH) { "Введите название до $MAX_NAME_LENGTH символов" }
         require(draft.value.isNotEmpty() && draft.value.length <= ManualCardCipher.MAX_VALUE_LENGTH) {
             "Код карты должен содержать от 1 до ${ManualCardCipher.MAX_VALUE_LENGTH} символов"
+        }
+        require(note.length <= ManualCardCipher.MAX_NOTE_LENGTH) {
+            "Заметка не должна превышать ${ManualCardCipher.MAX_NOTE_LENGTH} символов"
         }
         validateBarcodeValue(draft.format, draft.value)
         require(RetailerBrand.isKnownId(draft.retailerId)) { "Неизвестный магазин" }
@@ -56,8 +80,10 @@ class ManualCardRepository(
                 val timestamp = now()
                 val createdAt = previous?.createdAt ?: timestamp
                 val favorite = previous?.favorite ?: false
-                val card = ManualCard(id, name, draft.format, draft.value, createdAt, timestamp, draft.retailerId, favorite)
-                val envelope = cipher.encryptPayload(id, draft.format, draft.value, dao.count() > 0)
+                val lastUsedAt = previous?.lastUsedAt ?: 0L
+                val useCount = previous?.useCount ?: 0
+                val key = cipher.resolveEncryptionKey(hasStoredRecords = dao.count() > 0)
+                val envelope = cipher.encryptPayload(id, draft.format, draft.value, note, key)
                 dao.put(
                     ManualCardEntity(
                         id = id,
@@ -67,9 +93,25 @@ class ManualCardRepository(
                         encryptedPayload = envelope.toBytes(),
                         retailerId = draft.retailerId,
                         favorite = favorite,
+                        colorArgb = draft.colorArgb,
+                        lastUsedAt = lastUsedAt,
+                        useCount = useCount,
                     ),
                 )
-                card
+                ManualCard(
+                    id = id,
+                    name = name,
+                    format = draft.format,
+                    value = draft.value,
+                    createdAt = createdAt,
+                    updatedAt = timestamp,
+                    retailerId = draft.retailerId,
+                    favorite = favorite,
+                    note = note,
+                    colorArgb = draft.colorArgb,
+                    lastUsedAt = lastUsedAt,
+                    useCount = useCount,
+                )
             }
         } catch (error: CancellationException) {
             throw error
@@ -96,6 +138,16 @@ class ManualCardRepository(
         }
     }
 
+    suspend fun recordUsage(id: String) = withContext(Dispatchers.IO) {
+        try {
+            dao.recordUsage(id, now())
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Usage counters are non-critical checkout UX metadata.
+        }
+    }
+
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
         try {
             database.withTransaction { dao.delete(id) }
@@ -108,42 +160,80 @@ class ManualCardRepository(
 
     suspend fun exportArchive(password: CharArray): ByteArray = withContext(Dispatchers.IO) {
         val rows = dao.getAll()
-        val key = if (rows.isEmpty()) null else cipher.decryptionKey()
-        val cards = rows.map { row ->
-            val decoded = cipher.decryptPayload(row.id, row.createdAt, row.updatedAt, row.toEnvelope(), checkNotNull(key))
-            decoded.copy(name = row.name, retailerId = row.retailerId, favorite = row.favorite)
+        if (rows.isEmpty()) return@withContext WalletArchive.encrypt(emptyList(), password)
+        val key = cipher.decryptionKey()
+        val cards = mutableListOf<ManualCard>()
+        rows.forEach { row ->
+            try {
+                val decoded = cipher.decryptPayload(row.id, row.createdAt, row.updatedAt, row.toEnvelope(), key)
+                cards.add(
+                    decoded.copy(
+                        name = row.name,
+                        retailerId = row.retailerId,
+                        favorite = row.favorite,
+                        colorArgb = row.colorArgb,
+                        lastUsedAt = row.lastUsedAt,
+                        useCount = row.useCount,
+                    ),
+                )
+            } catch (error: WalletStorageException) {
+                if (error.problem == StorageProblem.KEY_UNAVAILABLE) throw error
+                // Skip isolated unreadable records so healthy cards can still be backed up.
+            }
+        }
+        if (cards.isEmpty()) {
+            throw WalletStorageException(StorageProblem.RECORD_UNREADABLE)
         }
         WalletArchive.encrypt(cards, password)
     }
 
-    suspend fun importArchive(archive: ByteArray, password: CharArray): WalletImportResult = withContext(Dispatchers.IO) {
+    suspend fun importArchive(
+        archive: ByteArray,
+        password: CharArray,
+        overwriteExisting: Boolean = false,
+    ): WalletImportResult = withContext(Dispatchers.IO) {
         val cards = WalletArchive.decrypt(archive, password)
         cards.forEach { card ->
             require(card.name.isNotBlank() && card.name.length <= MAX_NAME_LENGTH) { "В архиве есть неверное название карты" }
             require(card.value.isNotEmpty() && card.value.length <= ManualCardCipher.MAX_VALUE_LENGTH) { "В архиве есть неверный код карты" }
+            require(card.note.length <= ManualCardCipher.MAX_NOTE_LENGTH) { "В архиве есть слишком длинная заметка" }
             validateBarcodeValue(card.format, card.value)
             require(RetailerBrand.isKnownId(card.retailerId)) { "Архив содержит неизвестный магазин" }
         }
         try {
             database.withTransaction {
+                val key = if (cards.isEmpty()) null else cipher.resolveEncryptionKey(hasStoredRecords = dao.count() > 0)
                 var imported = 0
                 var skipped = 0
+                var updated = 0
                 cards.forEach { card ->
-                    val payload = cipher.encryptPayload(card.id, card.format, card.value, dao.count() > 0)
-                    val result = dao.insertIfAbsent(
-                        ManualCardEntity(
-                            id = card.id,
-                            name = card.name,
-                            createdAt = card.createdAt,
-                            updatedAt = card.updatedAt,
-                            encryptedPayload = payload.toBytes(),
-                            retailerId = card.retailerId,
-                            favorite = card.favorite,
-                        ),
+                    val payload = cipher.encryptPayload(card.id, card.format, card.value, card.note, checkNotNull(key))
+                    val entity = ManualCardEntity(
+                        id = card.id,
+                        name = card.name,
+                        createdAt = card.createdAt,
+                        updatedAt = card.updatedAt,
+                        encryptedPayload = payload.toBytes(),
+                        retailerId = card.retailerId,
+                        favorite = card.favorite,
+                        colorArgb = card.colorArgb,
+                        lastUsedAt = card.lastUsedAt,
+                        useCount = card.useCount,
                     )
-                    if (result == -1L) skipped++ else imported++
+                    val existing = dao.find(card.id)
+                    if (existing != null) {
+                        if (overwriteExisting) {
+                            dao.put(entity)
+                            updated++
+                        } else {
+                            skipped++
+                        }
+                    } else {
+                        val result = dao.insertIfAbsent(entity)
+                        if (result == -1L) skipped++ else imported++
+                    }
                 }
-                WalletImportResult(imported, skipped)
+                WalletImportResult(imported, skipped, updated)
             }
         } catch (error: CancellationException) {
             throw error
@@ -174,7 +264,11 @@ class ManualCardRepository(
 
     private fun EncryptedCardPayload.toBytes(): ByteArray = byteArrayOf(version.toByte(), iv.size.toByte()) + iv + ciphertext
 
-    data class WalletImportResult(val imported: Int, val skippedExisting: Int)
+    data class WalletImportResult(
+        val imported: Int,
+        val skippedExisting: Int,
+        val updated: Int = 0,
+    )
 
     companion object {
         const val MAX_NAME_LENGTH = 80

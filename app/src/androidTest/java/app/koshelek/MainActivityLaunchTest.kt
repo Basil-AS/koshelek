@@ -20,7 +20,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class MainActivityLaunchTest {
     @Test
-    fun localWalletStartsAndSurvivesActivityRecreationWithoutRetailerLogin() {
+    fun localWalletStartsAndSurvivesActivityRecreationWithoutNetwork() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             assertEquals(Lifecycle.State.RESUMED, scenario.state)
             scenario.recreate()
@@ -93,6 +93,15 @@ class MainActivityLaunchTest {
         }
     }
 
+    @Test
+    fun openCardShortcutIntentLaunchesCleanlyForMissingCard() {
+        val intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN_CARD_ID, "nonexistent-card-id")
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+            assertEquals(Lifecycle.State.RESUMED, scenario.state)
+        }
+    }
+
     private fun AccessibilityNodeInfo.findAccessibleNode(matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         if (isVisibleToUser && matches(this)) return this
         for (index in 0 until childCount) {
@@ -108,14 +117,5 @@ class MainActivityLaunchTest {
             SystemClock.sleep(100)
         }
         assertTrue(message, condition())
-    }
-
-    @Test
-    fun settingsCanOpenAfterAnUnsuccessfulBrowserLogin() {
-        val intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_X5_RESULT, "Тест: вход отменён")
-        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
-            assertEquals(Lifecycle.State.RESUMED, scenario.state)
-        }
     }
 }

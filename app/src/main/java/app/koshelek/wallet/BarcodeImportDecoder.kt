@@ -5,14 +5,13 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.ReaderException
-import com.google.zxing.BarcodeFormat as ZxingFormat
 import com.google.zxing.common.HybridBinarizer
 
-/** A decoded, user-reviewed static snapshot; not an authenticated or live retailer card. */
+/** A decoded, user-reviewed static snapshot. */
 internal data class ImportedBarcode(val format: CardFormat, val value: String)
 
 /**
- * Pure ZXing path shared by the Android document picker and JVM synthetic-image tests.
+ * Pure ZXing path shared by the Android document picker, share intent, and JVM tests.
  * No sensitive image or decoded payload is logged or written before the user presses Save.
  */
 internal fun decodeBarcodePixels(width: Int, height: Int, pixels: IntArray): ImportedBarcode? {
@@ -22,14 +21,7 @@ internal fun decodeBarcodePixels(width: Int, height: Int, pixels: IntArray): Imp
     val reader = MultiFormatReader().apply {
         setHints(
             mapOf(
-                DecodeHintType.POSSIBLE_FORMATS to listOf(
-                    ZxingFormat.QR_CODE,
-                    ZxingFormat.CODE_128,
-                    ZxingFormat.EAN_13,
-                    ZxingFormat.UPC_A,
-                    ZxingFormat.PDF_417,
-                    ZxingFormat.DATA_MATRIX,
-                ),
+                DecodeHintType.POSSIBLE_FORMATS to CardFormat.entries.map(CardFormat::zxingFormat),
                 DecodeHintType.TRY_HARDER to true,
                 DecodeHintType.CHARACTER_SET to "UTF-8",
             ),
@@ -39,21 +31,13 @@ internal fun decodeBarcodePixels(width: Int, height: Int, pixels: IntArray): Imp
     for (candidate in listOf(source, source.invert())) {
         try {
             val result = reader.decodeWithState(BinaryBitmap(HybridBinarizer(candidate)))
-            val format = when (result.barcodeFormat) {
-                ZxingFormat.QR_CODE -> CardFormat.QR_CODE
-                ZxingFormat.CODE_128 -> CardFormat.CODE_128
-                ZxingFormat.EAN_13 -> CardFormat.EAN_13
-                ZxingFormat.UPC_A -> CardFormat.UPC_A
-                ZxingFormat.PDF_417 -> CardFormat.PDF_417
-                ZxingFormat.DATA_MATRIX -> CardFormat.DATA_MATRIX
-                else -> return null
-            }
+            val format = result.barcodeFormat.toCardFormatOrNull() ?: return null
             if (result.text.isEmpty() || result.text.length > 4096) {
                 throw IllegalArgumentException("Код на изображении пустой или слишком длинный")
             }
             return ImportedBarcode(format, result.text)
         } catch (_: ReaderException) {
-            // No valid barcode in this orientation; negative/white-on-black screenshots are common.
+            // No valid barcode in this polarity; negative/white-on-black screenshots are common.
         } finally {
             reader.reset()
         }
