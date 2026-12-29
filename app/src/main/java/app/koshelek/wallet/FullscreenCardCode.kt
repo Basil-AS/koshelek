@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,48 +20,104 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
-private tailrec fun Context.hostActivity(): Activity? = when (this) {
+internal tailrec fun Context.hostActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.hostActivity()
     else -> null
 }
 
-/** Distraction-free checkout code with temporarily increased screen brightness. */
+/** Temporarily boosts window brightness and keeps screen awake; restores on pause and exit. */
+@Composable
+internal fun CheckoutBrightnessEffect(enabled: Boolean) {
+    val window = LocalContext.current.hostActivity()?.window
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(window, lifecycleOwner, enabled) {
+        if (!enabled || window == null) {
+            return@DisposableEffect onDispose {}
+        }
+        val oldBrightness = window.attributes.screenBrightness
+        val wasKeepScreenOn = (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+
+        fun applyBoost() {
+            val attrs = window.attributes
+            attrs.screenBrightness = 1f
+            window.attributes = attrs
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        fun restore() {
+            val attrs = window.attributes
+            attrs.screenBrightness = oldBrightness
+            window.attributes = attrs
+            if (!wasKeepScreenOn) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+
+        applyBoost()
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> applyBoost()
+                Lifecycle.Event.ON_PAUSE -> restore()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            restore()
+        }
+    }
+}
+
+/** Distraction-free checkout code with temporarily increased screen brightness and safe insets. */
 @Composable
 fun FullscreenCardCode(card: ManualCard, onClose: () -> Unit) {
     val window = LocalContext.current.hostActivity()?.window
-    DisposableEffect(window) {
-        val oldBrightness = window?.attributes?.screenBrightness
-        val wasKeepScreenOn = window?.attributes?.flags?.and(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
-        if (window != null) {
-            val attributes = window.attributes
-            attributes.screenBrightness = 1f
-            window.attributes = attributes
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
+    val view = LocalView.current
+
+    CheckoutBrightnessEffect(enabled = true)
+
+    DisposableEffect(window, view) {
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val prevLightStatus = controller?.isAppearanceLightStatusBars
+        val prevLightNav = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightStatusBars = true
+        controller?.isAppearanceLightNavigationBars = true
         onDispose {
-            if (window != null) {
-                val attributes = window.attributes
-                attributes.screenBrightness = oldBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                window.attributes = attributes
-                if (!wasKeepScreenOn) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (controller != null) {
+                prevLightStatus?.let { controller.isAppearanceLightStatusBars = it }
+                prevLightNav?.let { controller.isAppearanceLightNavigationBars = it }
             }
         }
     }
 
     Dialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {
-            BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
                 val compact = maxHeight < 400.dp || maxWidth > maxHeight
                 Column(
                     modifier = Modifier.fillMaxSize(),

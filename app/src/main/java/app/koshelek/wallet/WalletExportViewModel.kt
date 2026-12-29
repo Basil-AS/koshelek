@@ -15,6 +15,8 @@ import kotlinx.coroutines.withContext
 
 internal class WalletExportViewModel : ViewModel() {
     private var pendingArchive: ByteArray? = null
+    var pendingImportArchive: ByteArray? = null
+        private set
 
     var writing by mutableStateOf(false)
         private set
@@ -29,6 +31,16 @@ internal class WalletExportViewModel : ViewModel() {
     fun discardPending() {
         pendingArchive?.fill(0)
         pendingArchive = null
+    }
+
+    fun prepareImport(archive: ByteArray) {
+        discardPendingImport()
+        pendingImportArchive = archive
+    }
+
+    fun discardPendingImport() {
+        pendingImportArchive?.fill(0)
+        pendingImportArchive = null
     }
 
     fun clearMessage() {
@@ -67,5 +79,8 @@ internal class WalletExportViewModel : ViewModel() {
         }
     }
 
-    override fun onCleared() = discardPending()
+    override fun onCleared() {
+        discardPending()
+        discardPendingImport()
+    }
 }

@@ -77,6 +77,7 @@ class PublishPrereleaseTest(unittest.TestCase):
                         ANDROID_SIGNING_KEY_ALIAS="synthetic", ANDROID_SIGNING_STORE_PASSWORD="synthetic",
                         TEST_SNAPSHOT=str(self.snapshot), TEST_ASSETS=str(self.assets),
                         TEST_MUTATIONS=str(self.mutations), TEST_TAG_SHA="", TEST_CERT=CERT)
+        self.env.pop("BASH_ENV", None)
 
     def existing_release(self, *, draft=False, missing=None, target=SHA):
         self.env["TEST_TAG_SHA"] = SHA
@@ -97,9 +98,33 @@ class PublishPrereleaseTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         actions = self.actions()
         self.assertEqual(["release", "create", "v0.1.0"], actions[0][:3])
+        self.assertIn("SHA256SUMS.txt", actions[0])
         self.assertIn("--draft", actions[0])
         self.assertEqual(SHA, actions[0][actions[0].index("--target") + 1])
         self.assertEqual(["release", "edit", "v0.1.0", "--draft=false", "--prerelease"], actions[1])
+        self.assertTrue((self.assets / "SHA256SUMS.txt").exists())
+
+    def test_new_release_attaches_sbom_and_lists_it_in_sha256sums(self):
+        sbom_name = "koshelek-v0.1.0.cdx.json"
+        (self.assets / sbom_name).write_text('{"bomFormat":"CycloneDX","specVersion":"1.5"}\n', encoding="utf-8")
+        result = self.run_publish()
+        self.assertEqual(0, result.returncode, result.stderr)
+        actions = self.actions()
+        self.assertIn(sbom_name, actions[0])
+        self.assertIn("SHA256SUMS.txt", actions[0])
+        sums_content = (self.assets / "SHA256SUMS.txt").read_text(encoding="utf-8")
+        self.assertIn(sbom_name, sums_content)
+
+    def test_release_notes_are_extracted_from_changelog(self):
+        (self.assets / "CHANGELOG.md").write_text(
+            "# Changelog\n\n## [0.1.0] - 2026-12-01\n- Synthetic note\n\n## [0.0.9]\n- Old note\n",
+            encoding="utf-8",
+        )
+        result = self.run_publish()
+        self.assertEqual(0, result.returncode, result.stderr)
+        actions = self.actions()
+        notes = actions[0][actions[0].index("--notes") + 1]
+        self.assertEqual("- Synthetic note", notes)
 
     def test_published_release_is_verified_without_mutation(self):
         self.existing_release()

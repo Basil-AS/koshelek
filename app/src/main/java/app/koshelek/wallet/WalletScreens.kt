@@ -1,18 +1,7 @@
 package app.koshelek.wallet
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,14 +13,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,15 +44,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.koshelek.security.ManualCardCipher
+import app.koshelek.design.KoshelekIcons
+import app.koshelek.settings.WalletLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -62,110 +61,186 @@ import kotlinx.coroutines.launch
 fun WalletScreen(
     state: WalletCardsState,
     cards: List<ManualCard>,
+    layout: WalletLayout,
+    sortOrder: CardSortOrder,
     modifier: Modifier = Modifier,
+    onChangeLayout: (WalletLayout) -> Unit,
+    onChangeSortOrder: (CardSortOrder) -> Unit,
     onAdd: () -> Unit,
+    onAddWithScanner: () -> Unit,
+    onAddFromImport: () -> Unit,
     onOpen: (ManualCard) -> Unit,
+    onDeleteUnreadable: suspend (String) -> Unit,
     onRetry: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val filtered = remember(cards, query) {
-        cards.filter {
-            it.name.contains(query, ignoreCase = true) ||
-                RetailerBrand.fromId(it.retailerId).label.contains(query, ignoreCase = true)
-        }
-    }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    var unreadableToDelete by remember { mutableStateOf<UnreadableCardRecord?>(null) }
+    val scope = rememberCoroutineScope()
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Карты", style = MaterialTheme.typography.headlineLarge)
-                if (state is WalletCardsState.Ready) {
-                    FilledTonalButton(onClick = onAdd) { Text("＋ Добавить") }
-                }
-            }
-        }
-        when (state) {
-            WalletCardsState.Loading -> item {
-                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            }
-            is WalletCardsState.Unavailable -> item { StorageErrorCard(state.reason, onRetry) }
-            is WalletCardsState.Ready -> {
-                if (cards.isEmpty()) {
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(top = 64.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Text("Здесь пока нет карт", style = MaterialTheme.typography.titleLarge)
-                            Button(onClick = onAdd) { Text("Добавить первую карту") }
+    val hasFavorites = remember(cards) { cards.any(ManualCard::favorite) }
+    val effectiveFavoritesOnly = favoritesOnly && hasFavorites
+    val filtered = remember(cards, query, effectiveFavoritesOnly, sortOrder) {
+        filterAndSortCards(cards, query, effectiveFavoritesOnly, sortOrder)
+    }
+    val unreadable = (state as? WalletCardsState.Ready)?.unreadable.orEmpty()
+
+    Column(modifier = modifier.fillMaxSize()) {
+        // Header stays fixed while cards scroll beneath it.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                "Карты",
+                style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.weight(1f),
+            )
+            if (state is WalletCardsState.Ready && cards.isNotEmpty()) {
+                Box {
+                    IconButton(onClick = { sortMenuOpen = true }) {
+                        Icon(KoshelekIcons.Sort, contentDescription = "Сортировка")
+                    }
+                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                        CardSortOrder.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        option.label,
+                                        fontWeight = if (option == sortOrder) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                },
+                                trailingIcon = if (option == sortOrder) {
+                                    { Icon(KoshelekIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                } else null,
+                                onClick = {
+                                    onChangeSortOrder(option)
+                                    sortMenuOpen = false
+                                },
+                            )
                         }
                     }
-                } else {
-                    if (cards.size >= 5) item {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Найти карту или магазин") },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.large,
+                }
+                IconButton(
+                    onClick = {
+                        onChangeLayout(
+                            if (layout == WalletLayout.GRID) WalletLayout.LIST else WalletLayout.GRID,
                         )
-                    }
-                    if (filtered.isEmpty()) {
-                        item { Text("Ничего не найдено", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    } else {
-                        items(filtered, key = ManualCard::id) { card ->
-                            val brand = RetailerBrand.fromId(card.retailerId)
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().clickable { onOpen(card) },
-                                shape = MaterialTheme.shapes.large,
-                                tonalElevation = 1.dp,
-                                color = MaterialTheme.colorScheme.surface,
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    RetailerLogo(brand, 52.dp)
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            card.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            if (brand == RetailerBrand.OTHER) card.format.label else brand.label,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    if (card.favorite) {
-                                        Text(
-                                            "★",
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.clearAndSetSemantics { contentDescription = "В избранном" },
-                                        )
-                                    }
-                                    Text(
-                                        "›",
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        color = MaterialTheme.colorScheme.outline,
-                                        modifier = Modifier.clearAndSetSemantics {},
+                    },
+                ) {
+                    Icon(
+                        imageVector = if (layout == WalletLayout.GRID) KoshelekIcons.ListView else KoshelekIcons.Grid,
+                        contentDescription = if (layout == WalletLayout.GRID) "Показать списком" else "Показать плиткой",
+                    )
+                }
+            }
+            if (state is WalletCardsState.Ready) {
+                FilledTonalButton(
+                    onClick = onAdd,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Icon(KoshelekIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Добавить")
+                }
+            }
+        }
+
+        when (state) {
+            WalletCardsState.Loading -> Box(
+                Modifier.fillMaxSize().padding(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+
+            is WalletCardsState.Unavailable -> Box(Modifier.padding(20.dp)) {
+                StorageErrorCard(state.reason, onRetry)
+            }
+
+            is WalletCardsState.Ready -> {
+                if (cards.isEmpty() && unreadable.isEmpty()) {
+                    EmptyWalletState(
+                        onAddWithScanner = onAddWithScanner,
+                        onAddFromImport = onAddFromImport,
+                        onAddManual = onAdd,
+                    )
+                } else {
+                    if (layout == WalletLayout.GRID) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (unreadable.isNotEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    UnreadableCardsBanner(unreadable) { unreadableToDelete = it }
+                                }
+                            }
+                            if (cards.isNotEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    SearchAndFilters(
+                                        query = query,
+                                        onQueryChange = { query = it },
+                                        hasFavorites = hasFavorites,
+                                        favoritesOnly = effectiveFavoritesOnly,
+                                        onToggleFavorites = { favoritesOnly = it },
                                     )
+                                }
+                            }
+                            if (filtered.isEmpty() && cards.isNotEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Text(
+                                        "Ничего не найдено",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 16.dp),
+                                    )
+                                }
+                            } else {
+                                gridItems(filtered, key = ManualCard::id) { card ->
+                                    WalletGridCardItem(card = card, onClick = { onOpen(card) })
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (unreadable.isNotEmpty()) {
+                                item {
+                                    UnreadableCardsBanner(unreadable) { unreadableToDelete = it }
+                                }
+                            }
+                            if (cards.isNotEmpty()) {
+                                item {
+                                    SearchAndFilters(
+                                        query = query,
+                                        onQueryChange = { query = it },
+                                        hasFavorites = hasFavorites,
+                                        favoritesOnly = effectiveFavoritesOnly,
+                                        onToggleFavorites = { favoritesOnly = it },
+                                    )
+                                }
+                            }
+                            if (filtered.isEmpty() && cards.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        "Ничего не найдено",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 16.dp),
+                                    )
+                                }
+                            } else {
+                                items(filtered, key = ManualCard::id) { card ->
+                                    WalletListCardItem(card = card, onClick = { onOpen(card) })
                                 }
                             }
                         }
@@ -174,311 +249,316 @@ fun WalletScreen(
             }
         }
     }
-}
 
-@Composable
-fun CardDetailsScreen(
-    card: ManualCard,
-    modifier: Modifier = Modifier,
-    onBack: () -> Unit,
-    onEdit: () -> Unit,
-    onSetFavorite: suspend (Boolean) -> Unit,
-    onDelete: suspend () -> Unit,
-) {
-    var confirmDelete by rememberSaveable(card.id) { mutableStateOf(false) }
-    var fullscreen by rememberSaveable(card.id) { mutableStateOf(false) }
-    var updatingFavorite by remember(card.id) { mutableStateOf(false) }
-    var favoriteError by rememberSaveable(card.id) { mutableStateOf<String?>(null) }
-    var deleting by remember(card.id) { mutableStateOf(false) }
-    var deleteError by rememberSaveable(card.id) { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val brand = RetailerBrand.fromId(card.retailerId)
-
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        item { TextButton(onClick = onBack) { Text("←  Карты") } }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                RetailerLogo(brand, 56.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(card.name, style = MaterialTheme.typography.headlineSmall)
-                    if (brand != RetailerBrand.OTHER) {
-                        Text(brand.label, style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-        item { CardBarcode(card.format, card.value) }
-        item {
-            Text(
-                card.value,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
-        item { Button(onClick = { fullscreen = true }, modifier = Modifier.fillMaxWidth()) { Text("Показать на весь экран") } }
-        item {
-            OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("Изменить карту") }
-        }
-        item {
-            TextButton(
-                enabled = !updatingFavorite,
-                onClick = {
-                    updatingFavorite = true
-                    favoriteError = null
-                    scope.launch {
-                        try {
-                            onSetFavorite(!card.favorite)
-                        } catch (failure: CancellationException) {
-                            throw failure
-                        } catch (failure: Exception) {
-                            favoriteError = if (failure is WalletStorageException) {
-                                storageMessage(failure.problem)
-                            } else {
-                                "Не удалось изменить избранное"
-                            }
-                        } finally {
-                            updatingFavorite = false
-                        }
-                    }
-                },
-            ) {
-                Text(if (card.favorite) "Убрать из избранного" else "Добавить в избранное")
-            }
-        }
-        favoriteError?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
-        item { TextButton(onClick = { confirmDelete = true }) { Text("Удалить") } }
-    }
-
-    if (fullscreen) FullscreenCardCode(card, onClose = { fullscreen = false })
-    if (confirmDelete) {
+    unreadableToDelete?.let { record ->
+        var deleting by remember { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { if (!deleting) confirmDelete = false },
-            title = { Text("Удалить карту?") },
-            text = { Text(deleteError ?: "Удаление нельзя отменить.") },
+            onDismissRequest = { if (!deleting) unreadableToDelete = null },
+            title = { Text("Удалить повреждённую запись?") },
+            text = {
+                Text("Запись «${record.name}» не удаётся расшифровать. Остальные карты не затронуты.")
+            },
             confirmButton = {
                 TextButton(
                     enabled = !deleting,
                     onClick = {
                         deleting = true
-                        deleteError = null
                         scope.launch {
                             try {
-                                onDelete()
-                            } catch (failure: Exception) {
-                                if (failure is CancellationException) throw failure
-                                deleteError = if (failure is WalletStorageException) {
-                                    storageMessage(failure.problem)
-                                } else {
-                                    "Не удалось удалить карту."
-                                }
+                                onDeleteUnreadable(record.id)
+                                unreadableToDelete = null
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                unreadableToDelete = null
                             } finally {
                                 deleting = false
                             }
                         }
                     },
-                ) { Text(if (deleting) "Удаление…" else "Удалить") }
+                ) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }, enabled = !deleting) { Text("Отмена") } },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { unreadableToDelete = null }) { Text("Отмена") }
+            },
         )
     }
 }
 
 @Composable
-internal fun CardEditorScreen(
-    initial: ManualCard?,
-    editor: CardEditorViewModel,
-    modifier: Modifier = Modifier,
-    onCancel: () -> Unit,
-    onSave: suspend (ManualCardDraft) -> Unit,
+private fun SearchAndFilters(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    hasFavorites: Boolean,
+    favoritesOnly: Boolean,
+    onToggleFavorites: (Boolean) -> Unit,
 ) {
-    var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
-    val value = editor.barcode ?: initial?.value.orEmpty()
-    var format by rememberSaveable(initial?.id) { mutableStateOf(initial?.format ?: CardFormat.CODE_128) }
-    var retailerId by rememberSaveable(initial?.id) {
-        mutableStateOf(initial?.retailerId ?: RetailerBrand.OTHER.id)
-    }
-    val brand = RetailerBrand.fromId(retailerId)
-    var choosingStore by rememberSaveable(initial?.id) { mutableStateOf(initial == null) }
-    var formatsExpanded by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var scannerOpen by remember { mutableStateOf(false) }
-    var importingImage by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && !importingImage) {
-            importingImage = true
-            scope.launch {
-                try {
-                    val decoded = readBarcodeFromImage(context, uri)
-                    format = decoded.format
-                    editor.barcode = decoded.value
-                    error = null
-                } catch (failure: CancellationException) {
-                    throw failure
-                } catch (failure: Exception) {
-                    error = if (failure is IllegalArgumentException) {
-                        failure.message ?: "Не удалось распознать изображение"
-                    } else {
-                        "Не удалось прочитать изображение"
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Поиск карты, магазина или заметки") },
+            leadingIcon = { Icon(KoshelekIcons.Search, contentDescription = null) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(KoshelekIcons.Close, contentDescription = "Очистить поиск")
                     }
-                } finally {
-                    importingImage = false
                 }
-            }
-        }
-    }
-    val valid = name.isNotBlank() && name.length <= ManualCardRepository.MAX_NAME_LENGTH &&
-        value.isNotEmpty() && value.length <= ManualCardCipher.MAX_VALUE_LENGTH
-
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item { TextButton(onClick = onCancel, enabled = !saving) { Text("←  Карты") } }
-        item { Text(if (initial == null) "Новая карта" else "Изменить карту", style = MaterialTheme.typography.headlineMedium) }
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth().clickable(enabled = !saving) { choosingStore = true },
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RetailerLogo(brand, 48.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(brand.label, style = MaterialTheme.typography.titleMedium)
-                        Text("Магазин", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text("Изменить", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = { scannerOpen = true },
-                    enabled = !saving && !importingImage,
-                    modifier = Modifier.weight(1f),
-                ) { Text("Камера") }
-                OutlinedButton(
-                    onClick = {
-                        imagePicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            } else null,
+            singleLine = true,
+            shape = MaterialTheme.shapes.large,
+        )
+        if (hasFavorites) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !favoritesOnly,
+                    onClick = { onToggleFavorites(false) },
+                    label = { Text("Все") },
+                )
+                FilterChip(
+                    selected = favoritesOnly,
+                    onClick = { onToggleFavorites(true) },
+                    label = { Text("Избранное") },
+                    leadingIcon = {
+                        Icon(
+                            KoshelekIcons.StarFilled,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
                         )
                     },
-                    enabled = !saving && !importingImage,
-                    modifier = Modifier.weight(1f),
-                ) { Text(if (importingImage) "Чтение…" else "Галерея") }
+                )
             }
         }
-        item {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it; error = null },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Название карты") },
-                singleLine = true,
-                enabled = !saving,
+    }
+}
+
+@Composable
+private fun WalletGridCardItem(card: ManualCard, onClick: () -> Unit) {
+    val brand = RetailerBrand.fromId(card.retailerId)
+    val accent = Color(card.colorArgb ?: brand.accentColor)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        tonalElevation = 1.dp,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .background(accent),
             )
-        }
-        item {
-            Box {
-                OutlinedButton(onClick = { formatsExpanded = true }, enabled = !saving) {
-                    Text("Формат: ${format.label}  ▾")
-                }
-                DropdownMenu(expanded = formatsExpanded, onDismissRequest = { formatsExpanded = false }) {
-                    CardFormat.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            onClick = { format = option; formatsExpanded = false; error = null },
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    RetailerLogo(brand, size = 44.dp, colorOverride = card.colorArgb)
+                    if (card.favorite) {
+                        Icon(
+                            imageVector = KoshelekIcons.StarFilled,
+                            contentDescription = "В избранном",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        card.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (brand == RetailerBrand.OTHER) card.format.label else brand.label,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
-        item {
-            OutlinedTextField(
-                value = value,
-                onValueChange = {
-                    editor.barcode = it
-                    error = if (it.length > ManualCardCipher.MAX_VALUE_LENGTH) "Слишком длинный код" else null
-                },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Номер или содержимое кода") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, autoCorrectEnabled = false),
-                minLines = 2,
-                maxLines = 5,
-                enabled = !saving && !importingImage,
+    }
+}
+
+@Composable
+private fun WalletListCardItem(card: ManualCard, onClick: () -> Unit) {
+    val brand = RetailerBrand.fromId(card.retailerId)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        tonalElevation = 1.dp,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            RetailerLogo(brand, 50.dp, colorOverride = card.colorArgb)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    card.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    buildString {
+                        append(if (brand == RetailerBrand.OTHER) card.format.label else brand.label)
+                        if (card.note.isNotBlank()) {
+                            append(" · ")
+                            append(card.note)
+                        }
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (card.favorite) {
+                Icon(
+                    imageVector = KoshelekIcons.StarFilled,
+                    contentDescription = "В избранном",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Icon(
+                imageVector = KoshelekIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clearAndSetSemantics {},
             )
         }
-        if (error != null) item { Text(error!!, color = MaterialTheme.colorScheme.error) }
-        item {
-            Button(
-                enabled = valid && !saving && !importingImage,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    saving = true
-                    error = null
-                    scope.launch {
-                        try {
-                            onSave(ManualCardDraft(initial?.id, name, format, value,
-                                retailerId = retailerId.takeUnless { it == RetailerBrand.OTHER.id }))
-                        } catch (failure: Exception) {
-                            if (failure is CancellationException) throw failure
-                            error = when (failure) {
-                                is WalletStorageException -> storageMessage(failure.problem)
-                                is IllegalArgumentException -> failure.message ?: "Проверьте код"
-                                else -> "Не удалось сохранить карту"
-                            }
-                        } finally {
-                            saving = false
-                        }
-                    }
-                },
-            ) { Text(if (saving) "Сохранение…" else "Сохранить карту") }
+    }
+}
+
+@Composable
+private fun EmptyWalletState(
+    onAddWithScanner: () -> Unit,
+    onAddFromImport: () -> Unit,
+    onAddManual: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 28.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = KoshelekIcons.Wallet,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+        Text("Здесь пока нет карт", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Карты хранятся зашифрованными только на этом устройстве и работают без интернета.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        Button(onClick = onAddWithScanner, modifier = Modifier.fillMaxWidth()) {
+            Icon(KoshelekIcons.Camera, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Сканировать камерой")
+        }
+        OutlinedButton(onClick = onAddFromImport, modifier = Modifier.fillMaxWidth()) {
+            Icon(KoshelekIcons.Gallery, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Из скриншота или .pkpass")
+        }
+        TextButton(onClick = onAddManual) {
+            Text("Ввести номер вручную")
         }
     }
+}
 
-    if (choosingStore) {
-        RetailerPickerDialog(
-            onDismiss = { choosingStore = false },
-            onSelect = { selected ->
-                val oldDefaultName = brand.label
-                if (name.isBlank() || name == oldDefaultName) {
-                    name = if (selected == RetailerBrand.OTHER) "" else selected.label
+@Composable
+private fun UnreadableCardsBanner(
+    records: List<UnreadableCardRecord>,
+    onDeleteRequest: (UnreadableCardRecord) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.errorContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = KoshelekIcons.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    "Не удалось расшифровать: ${records.size}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+            Text(
+                "Остальные карты работают штатно. Повреждённые записи можно удалить вручную.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            records.forEach { rec ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        rec.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { onDeleteRequest(rec) }) {
+                        Text("Удалить", color = MaterialTheme.colorScheme.onErrorContainer)
+                    }
                 }
-                retailerId = selected.id
-                choosingStore = false
-            },
-        )
-    }
-    if (scannerOpen) {
-        BarcodeScannerDialog(
-            onDismiss = { scannerOpen = false },
-            onScanned = { detectedFormat, scannedValue ->
-                format = detectedFormat
-                editor.barcode = scannedValue
-                error = null
-                scannerOpen = false
-            },
-        )
+            }
+        }
     }
 }
 
@@ -520,7 +600,11 @@ fun CardLoadStateScreen(
 
 @Composable
 private fun StorageErrorCard(problem: StorageProblem, onRetry: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Карты временно недоступны", style = MaterialTheme.typography.titleMedium)
             Text(storageMessage(problem), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -529,8 +613,8 @@ private fun StorageErrorCard(problem: StorageProblem, onRetry: () -> Unit) {
     }
 }
 
-private fun storageMessage(problem: StorageProblem): String = when (problem) {
+internal fun storageMessage(problem: StorageProblem): String = when (problem) {
     StorageProblem.KEY_UNAVAILABLE -> "Ключ защиты недоступен. Данные не удалены. Не удаляйте приложение или его данные."
-    StorageProblem.RECORD_UNREADABLE -> "Не удалось проверить целостность одной из карт. Записи не удалены."
+    StorageProblem.RECORD_UNREADABLE -> "Не удалось проверить целостность карты. Записи не удалены."
     StorageProblem.STORAGE_UNAVAILABLE -> "Хранилище временно недоступно. Записи не удалены; попробуйте ещё раз."
 }

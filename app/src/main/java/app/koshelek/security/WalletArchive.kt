@@ -20,7 +20,7 @@ import javax.crypto.spec.SecretKeySpec
 /** Password-encrypted, versioned transfer format for manual cards only. */
 internal object WalletArchive {
     const val MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
-    private const val VERSION = 3
+    const val CURRENT_VERSION = 4
     private const val ITERATIONS = 210_000
     private const val KEY_BITS = 256
     private const val SALT_BYTES = 16
@@ -29,6 +29,7 @@ internal object WalletArchive {
     private const val MAX_CARDS = 500
     private const val MAX_NAME_BYTES = 320
     private const val MAX_VALUE_BYTES = 32_768
+    private const val MAX_NOTE_BYTES = 2_048
     private val MAGIC = "KOSHWLT1".toByteArray(Charsets.US_ASCII)
 
     fun encrypt(cards: List<ManualCard>, password: CharArray): ByteArray {
@@ -41,9 +42,9 @@ internal object WalletArchive {
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, deriveKey(password, salt), GCMParameterSpec(TAG_BITS, iv))
-            cipher.updateAAD(header(salt, iv, VERSION))
+            cipher.updateAAD(header(salt, iv, CURRENT_VERSION))
             val ciphertext = cipher.doFinal(plaintext)
-            return (header(salt, iv, VERSION) + ciphertext).also {
+            return (header(salt, iv, CURRENT_VERSION) + ciphertext).also {
                 require(it.size <= MAX_ARCHIVE_BYTES) { "Архив слишком большой" }
             }
         } finally {
@@ -58,7 +59,7 @@ internal object WalletArchive {
         val magic = ByteArray(MAGIC.size).also(input::get)
         require(magic.contentEquals(MAGIC)) { "Это не архив Koshelek" }
         val version = input.int
-        require(version in 1..VERSION) { "Версия архива не поддерживается" }
+        require(version in 1..CURRENT_VERSION) { "Версия архива не поддерживается" }
         val iterations = input.int
         require(iterations == ITERATIONS) { "Параметры архива не поддерживаются" }
         val salt = ByteArray(SALT_BYTES).also(input::get)
@@ -83,6 +84,10 @@ internal object WalletArchive {
         }
     }
 
+    /** Fast header check before asking the user for a password on generic file pickers. */
+    fun hasValidMagic(bytes: ByteArray): Boolean =
+        bytes.size >= MAGIC.size && bytes.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)
+
     private fun deriveKey(password: CharArray, salt: ByteArray): SecretKeySpec {
         val spec = PBEKeySpec(password, salt, ITERATIONS, KEY_BITS)
         return try {
@@ -99,6 +104,8 @@ internal object WalletArchive {
         DataOutputStream(buffer).use { output ->
             output.writeInt(cards.size)
             cards.forEach { card ->
+                require(card.note.length <= ManualCardCipher.MAX_NOTE_LENGTH) { "Заметка слишком длинная" }
+                require(card.useCount >= 0) { "Некорректный счётчик использований" }
                 writeString(output, card.id, 128)
                 writeString(output, card.name, MAX_NAME_BYTES)
                 writeString(output, card.format.name, 32)
@@ -107,6 +114,11 @@ internal object WalletArchive {
                 output.writeLong(card.updatedAt)
                 writeString(output, card.retailerId.orEmpty(), 64)
                 output.writeBoolean(card.favorite)
+                writeString(output, card.note, MAX_NOTE_BYTES)
+                output.writeBoolean(card.colorArgb != null)
+                card.colorArgb?.let { output.writeLong(it) }
+                output.writeLong(card.lastUsedAt)
+                output.writeInt(card.useCount)
             }
         }
         buffer.toByteArray().also {
@@ -129,17 +141,40 @@ internal object WalletArchive {
                 val createdAt = input.readLong()
                 val updatedAt = input.readLong()
                 val retailerId = if (version >= 2) readString(input, 64).ifBlank { null } else null
-                val favorite = if (version >= 3) {
-                    when (input.readUnsignedByte()) {
-                        0 -> false
-                        1 -> true
-                        else -> throw IllegalArgumentException("Недопустимая отметка избранного")
-                    }
-                } else false
-                require(id.isNotBlank() && name.isNotBlank() && name.length <= 80 && value.isNotEmpty()) {
+                val favorite = if (version >= 3) readStrictBoolean(input, "Недопустимая отметка избранного") else false
+                val note = if (version >= 4) readString(input, MAX_NOTE_BYTES) else ""
+                val colorArgb = if (version >= 4) {
+                    if (readStrictBoolean(input, "Недопустимый признак цвета")) input.readLong() else null
+                } else {
+                    null
+                }
+                val lastUsedAt = if (version >= 4) input.readLong() else 0L
+                val useCount = if (version >= 4) input.readInt() else 0
+                require(
+                    id.isNotBlank() &&
+                        name.isNotBlank() &&
+                        name.length <= 80 &&
+                        value.isNotEmpty() &&
+                        note.length <= ManualCardCipher.MAX_NOTE_LENGTH &&
+                        lastUsedAt >= 0L &&
+                        useCount >= 0,
+                ) {
                     "В архиве найдена некорректная карта"
                 }
-                ManualCard(id, name, format, value, createdAt, updatedAt, retailerId, favorite)
+                ManualCard(
+                    id = id,
+                    name = name,
+                    format = format,
+                    value = value,
+                    createdAt = createdAt,
+                    updatedAt = updatedAt,
+                    retailerId = retailerId,
+                    favorite = favorite,
+                    note = note,
+                    colorArgb = colorArgb,
+                    lastUsedAt = lastUsedAt,
+                    useCount = useCount,
+                )
             }
             require(cards.map(ManualCard::id).toSet().size == cards.size) { "В архиве есть повторяющиеся карты" }
             require(input.available() == 0) { "В архиве есть лишние данные" }
@@ -150,6 +185,13 @@ internal object WalletArchive {
     } catch (error: Exception) {
         throw IllegalArgumentException("Файл повреждён или имеет неверный формат", error)
     }
+
+    private fun readStrictBoolean(input: DataInputStream, errorMessage: String): Boolean =
+        when (input.readUnsignedByte()) {
+            0 -> false
+            1 -> true
+            else -> throw IllegalArgumentException(errorMessage)
+        }
 
     private fun writeString(output: DataOutputStream, value: String, maxBytes: Int) {
         val bytes = value.toByteArray(Charsets.UTF_8)

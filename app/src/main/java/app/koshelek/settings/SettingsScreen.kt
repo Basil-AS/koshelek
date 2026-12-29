@@ -1,104 +1,290 @@
 package app.koshelek.settings
 
 import android.content.Intent
-import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import app.koshelek.KoshelekApplication
-import app.koshelek.retail.LentaLoginCard
-import app.koshelek.retail.MagnitLoginCard
-import app.koshelek.retail.VkusVillAccount
-import app.koshelek.retail.VkusVillRepository
-import app.koshelek.retail.X5LoginCard
+import app.koshelek.design.KoshelekIcons
+import app.koshelek.security.AppLock
+import app.koshelek.wallet.RetailerBrand
 import app.koshelek.wallet.WalletExportViewModel
 import app.koshelek.wallet.WalletTransferCard
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun SettingsScreen(
     application: KoshelekApplication,
-    x5Result: String?,
+    settings: AppSettings,
+    preferences: AppPreferences,
     walletExport: WalletExportViewModel,
     modifier: Modifier = Modifier,
 ) {
-    var showConnections by rememberSaveable { mutableStateOf(false) }
-    var showTransfer by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    var showTransfer by rememberSaveable { mutableStateOf(true) }
+    var showCabinets by rememberSaveable { mutableStateOf(false) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
+    var appLockNotice by remember { mutableStateOf<String?>(null) }
+
+    val deviceSecure = remember(context) { AppLock.isDeviceSecure(context) }
     val versionName = remember(application) {
         application.packageManager.getPackageInfo(application.packageName, 0).versionName.orEmpty()
     }
-    LaunchedEffect(x5Result) {
-        if (x5Result != null) showConnections = true
+    val cabinets = remember {
+        RetailerBrand.entries.filter { it.webCabinetUrl != null }
     }
 
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Настройки", style = MaterialTheme.typography.headlineLarge)
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Резервная копия", style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = { showTransfer = !showTransfer }) {
-                    Text(if (showTransfer) "Свернуть" else "Экспорт и импорт карт")
+
+        // Offline guarantee badge.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    KoshelekIcons.Shield,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Без доступа в сеть",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        "У приложения нет разрешений INTERNET. Карты и заметки не покидают устройство.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                 }
+            }
+        }
+
+        // Appearance and checkout behavior.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Внешний вид и касса", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Тема",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.themeMode == mode,
+                            onClick = { preferences.setThemeMode(mode) },
+                            label = { Text(mode.label) },
+                        )
+                    }
+                }
+                Text(
+                    "Отображение карт",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WalletLayout.entries.forEach { layout ->
+                        FilterChip(
+                            selected = settings.walletLayout == layout,
+                            onClick = { preferences.setWalletLayout(layout) },
+                            label = { Text(layout.label) },
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ToggleRow(
+                    title = "Автояркость на экране карты",
+                    subtitle = "Временно повышать яркость экрана при открытии штрихкода.",
+                    checked = settings.autoBrightness,
+                    onCheckedChange = preferences::setAutoBrightness,
+                )
+            }
+        }
+
+        // Privacy and security.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Приватность и защита", style = MaterialTheme.typography.titleMedium)
+                ToggleRow(
+                    title = "Запретить скриншоты",
+                    subtitle = "Включает FLAG_SECURE и скрывает карты в списке недавних приложений.",
+                    checked = settings.secureScreen,
+                    onCheckedChange = preferences::setSecureScreen,
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ToggleRow(
+                    title = "Блокировка входа",
+                    subtitle = if (deviceSecure) {
+                        "Запрашивать биометрию или PIN устройства при запуске Koshelek."
+                    } else {
+                        "На устройстве не задан PIN, графический ключ или биометрия."
+                    },
+                    checked = settings.appLockEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !AppLock.isDeviceSecure(context)) {
+                            appLockNotice = "Сначала настройте блокировку экрана в системе Android."
+                        } else {
+                            appLockNotice = null
+                            preferences.setAppLockEnabled(enabled)
+                        }
+                    },
+                )
+                appLockNotice?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
+        // Encrypted transfer.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showTransfer = !showTransfer }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Резервная копия", style = MaterialTheme.typography.titleMedium)
+                Icon(
+                    imageVector = if (showTransfer) KoshelekIcons.ChevronDown else KoshelekIcons.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
         if (showTransfer) WalletTransferCard(application.cardRepository, walletExport)
 
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Подключения", style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = { showConnections = !showConnections }) {
-                    Text(if (showConnections) "Свернуть" else "Магазины (экспериментально)")
+        // Browser links to official retailer cabinets (requires zero app permissions).
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Официальные кабинеты", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Открываются во внешнем браузере. Сессии и бонусы не импортируются в Koshelek.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = { showCabinets = !showCabinets }) {
+                    Text(if (showCabinets) "Скрыть список" else "Открыть список (${cabinets.size})")
+                }
+                if (showCabinets) {
+                    cabinets.forEach { brand ->
+                        val url = brand.webCabinetUrl ?: return@forEach
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                                    }
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(brand.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Icon(
+                                KoshelekIcons.OpenExternal,
+                                contentDescription = "Открыть ${brand.label}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
-        // Opening Settings does not trigger retailer network requests until explicitly expanded.
-        if (showConnections) {
-            VkusVillLoginCard(application.vkusVillRepository)
-            MagnitLoginCard(application.magnitIdRepository)
-            X5LoginCard(application.x5IdRepository, x5Result)
-            LentaLoginCard(application.lentaRepository)
-        }
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+
+        // About & help.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Koshelek ${versionName}", style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = { showHelp = !showHelp }) {
+                Text("Koshelek $versionName", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(
+                    onClick = { showHelp = !showHelp },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) {
                     Text(if (showHelp) "Скрыть справку" else "Справка")
                 }
                 if (showHelp) {
-                    Text("Карты и изображения обрабатываются на устройстве. После удаления приложения локальные карты можно восстановить только из ранее созданного зашифрованного архива.")
-                    Text("Импорт из галереи сохраняет статический код. Динамические QR магазинов могут перестать действовать; для них требуется поддерживаемое подключение.")
-                    Text("Подключения к магазинам проходят проверку и не гарантируют вход, получение бонусов или приём кода на кассе.")
+                    Text(
+                        "Все карты, коды и заметки шифруются через Android Keystore (AES-256-GCM) и обрабатываются локально.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "Поддерживаются 11 форматов: QR Code, Code 128, EAN-13, EAN-8, UPC-A, Code 39, ITF, PDF417, Data Matrix, Aztec и Codabar.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "Системное резервное копирование отключено. Перед сменой или сбросом устройства сохраните зашифрованный архив v4 и пароль к нему.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "Импорт из скриншота и файлов .pkpass создаёт локальную карту. Динамические QR-коды магазинов могут устаревать.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }
@@ -106,141 +292,27 @@ internal fun SettingsScreen(
 }
 
 @Composable
-private fun VkusVillLoginCard(repository: VkusVillRepository) {
-    val context = LocalContext.current
-    var phone by remember { mutableStateOf("") }
-    var otp by remember { mutableStateOf("") }
-    var awaitingOtp by remember { mutableStateOf(false) }
-    var signedIn by remember { mutableStateOf(false) }
-    var account by remember { mutableStateOf<VkusVillAccount?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val perform: (suspend () -> Unit) -> Unit = { action ->
-        if (!busy) {
-            busy = true
-            message = null
-            scope.launch {
-                try {
-                    action()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    signedIn = withContext(Dispatchers.IO) { repository.isSignedIn() }
-                    if (!signedIn) account = null
-                    message = error.message ?: "Не удалось выполнить запрос. Попробуйте ещё раз."
-                } finally {
-                    busy = false
-                }
-            }
+private fun ToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-    }
-
-    LaunchedEffect(repository) {
-        busy = true
-        try {
-            signedIn = withContext(Dispatchers.IO) { repository.isSignedIn() }
-            if (signedIn) account = repository.refreshAccount()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            signedIn = withContext(Dispatchers.IO) { repository.isSignedIn() }
-            if (!signedIn) account = null
-            message = error.message ?: "Не удалось загрузить данные ВкусВилл"
-        } finally {
-            busy = false
-        }
-    }
-
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("ВкусВилл", style = MaterialTheme.typography.titleLarge)
-            val current = account
-            if (signedIn) {
-                Text(current?.let { "Вход выполнен · ${it.phone}" } ?: "Вход выполнен.",
-                    style = MaterialTheme.typography.bodyMedium)
-                if (current == null) {
-                    Text("Сессия сохранена, но данные карты и бонусов пока не загрузились.",
-                        style = MaterialTheme.typography.bodySmall)
-                } else {
-                    Text("Номер карты: ${current.number}", style = MaterialTheme.typography.bodyLarge)
-                    Text("Номер получен. Кассовый сценарий ВкусВилл пока не подтверждён.", style = MaterialTheme.typography.bodySmall)
-                    current.balance?.let { Text("Бонусный баланс: $it", style = MaterialTheme.typography.headlineSmall) }
-                    if (current.balance == null) Text("Сервер не вернул бонусный баланс.")
-                    current.history.take(5).forEach { entry ->
-                        Text(entry.title, style = MaterialTheme.typography.titleSmall)
-                        entry.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        entry.value?.let { Text("Бонусы: $it", style = MaterialTheme.typography.bodyMedium) }
-                    }
-                    Text("История за последние 3 месяца.", style = MaterialTheme.typography.bodySmall)
-                }
-                Button(enabled = !busy, onClick = { perform {
-                    account = repository.refreshAccount()
-                    message = "Данные обновлены"
-                } }) { Text("Обновить") }
-                OutlinedButton(enabled = !busy, onClick = { perform {
-                    repository.signOut()
-                    signedIn = false
-                    account = null
-                    awaitingOtp = false
-                    phone = ""
-                    otp = ""
-                } }) { Text("Выйти") }
-            } else {
-                OutlinedTextField(
-                    phone, { phone = it }, Modifier.fillMaxWidth(),
-                    label = { Text("Телефон") },
-                    enabled = !busy && !awaitingOtp,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true,
-                )
-                if (awaitingOtp) {
-                    OutlinedTextField(
-                        otp, { otp = it }, Modifier.fillMaxWidth(), label = { Text("Код из SMS") },
-                        enabled = !busy,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true,
-                    )
-                    Button(enabled = !busy && otp.isNotBlank(), onClick = { perform {
-                        try {
-                            account = repository.confirmOtp(phone, otp)
-                            signedIn = true
-                            awaitingOtp = false
-                            otp = ""
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Exception) {
-                            if (withContext(Dispatchers.IO) { repository.isSignedIn() }) {
-                                signedIn = true
-                                awaitingOtp = false
-                                otp = ""
-                                message = "Вход выполнен, но данные не загрузились: ${error.message ?: "попробуйте обновить"}"
-                            } else {
-                                throw error
-                            }
-                        }
-                    } }) { Text("Войти") }
-                    OutlinedButton(enabled = !busy, onClick = { awaitingOtp = false; otp = ""; message = null }) {
-                        Text("Изменить номер или запросить новый код")
-                    }
-                } else {
-                    Button(enabled = !busy && phone.isNotBlank(), onClick = { perform {
-                        repository.requestOtp(phone)
-                        awaitingOtp = true
-                        message = "Запрос принят. Проверьте SMS."
-                    } }) { Text("Получить код") }
-                }
-                Text("Код отправляет ВкусВилл.", style = MaterialTheme.typography.bodySmall)
-            }
-            OutlinedButton(onClick = {
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(VKUSVILL_WEB_URL)))
-                }.onFailure { message = it.message ?: "Не удалось открыть сайт ВкусВилл" }
-            }) { Text("Открыть ВкусВилл на сайте") }
-            Text("Официальный сайт откроется в браузере. Вход, карта и бонусы не импортируются в Koshelek.",
-                style = MaterialTheme.typography.bodySmall)
-            if (busy) CircularProgressIndicator()
-            message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
-
-private const val VKUSVILL_WEB_URL = "https://vkusvill.ru/"

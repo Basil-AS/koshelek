@@ -66,7 +66,7 @@ jobs:
           chmod 600 "$key"
           echo "ANDROID_SIGNING_KEYSTORE_PATH=$key" >> "$GITHUB_ENV"
       - name: Build signed release APK
-        run: ./gradlew :app:assembleRelease
+        run: ./gradlew :app:assembleRelease :app:checkLicense
       - name: Verify APK version and release tag
         run: |
           python3 - <<'PY'
@@ -101,12 +101,31 @@ jobs:
             exit 1
           fi
           cat "$RUNNER_TEMP/apk-signature.txt"
+      - name: Verify zero-network permissions in release APK
+        run: |
+          apk="app/build/outputs/apk/release/app-release.apk"
+          perms="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$apk")"
+          echo "$perms"
+          if grep -Eq "android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)'" <<<"$perms"; then
+            echo "::error::Forbidden network permission detected in $apk"
+            exit 1
+          fi
       - name: Prepare release files
         run: |
           apk="app/build/outputs/apk/release/app-release.apk"
           cp "$apk" "koshelek-${RELEASE_TAG}.apk"
           sha256sum "koshelek-${RELEASE_TAG}.apk" > "koshelek-${RELEASE_TAG}.apk.sha256"
           cp "$RUNNER_TEMP/apk-signature.txt" "koshelek-${RELEASE_TAG}.signature.txt"
+          python3 .github/scripts/generate-sbom.py \
+            --lockfile app/gradle.lockfile \
+            --licenses app/build/reports/dependency-license/project-licenses-for-check-license-task.json \
+            --apk "koshelek-${RELEASE_TAG}.apk" \
+            --version "${RELEASE_TAG#v}" \
+            --output "koshelek-${RELEASE_TAG}.cdx.json"
+          sha256sum \
+            "koshelek-${RELEASE_TAG}.apk" \
+            "koshelek-${RELEASE_TAG}.signature.txt" \
+            "koshelek-${RELEASE_TAG}.cdx.json" > SHA256SUMS.txt
       - name: Publish GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
